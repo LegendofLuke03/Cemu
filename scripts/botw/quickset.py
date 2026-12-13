@@ -108,6 +108,16 @@ class NameSet:
 _QUESTS = {}                               # decode folder -> (quest pack, its groups)
 
 
+def clear_caches(decode=None):
+    """Drop cached appearances / quests (after the game data folder is rebuilt)."""
+    if decode is None:
+        _APPEAR.clear()
+        _QUESTS.clear()
+        return
+    _APPEAR.pop(decode, None)
+    _QUESTS.pop(decode, None)
+
+
 def quest_pack(decode=None):
     """decode/quests.json (decode.py): [{name, type, steps: [flag set by each step]}], [] when missing."""
     import json
