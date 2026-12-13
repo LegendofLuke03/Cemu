@@ -1839,8 +1839,12 @@ PyObject* MeshSetDistance(PyObject*, PyObject* args)
 	}
 	maxDistance = std::max(0.0f, maxDistance);
 	UpdateMesh(t_scriptId, [&](MeshScene& scene) {
-		if (scene.groups[group])
-			scene.groups[group]->maxDistance = maxDistance;
+		if (!scene.groups[group])
+			return;
+		// groups hold shared_ptr<const MeshGroup>; copy before mutating maxDistance.
+		auto mesh = std::make_shared<MeshGroup>(*scene.groups[group]);
+		mesh->maxDistance = maxDistance;
+		scene.groups[group] = std::move(mesh);
 	});
 	Py_RETURN_NONE;
 }
