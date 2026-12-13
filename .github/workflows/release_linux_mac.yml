@@ -1,0 +1,99 @@
+name: Release Linux and Mac builds
+
+# After each "Build check" of main, puts its Linux builds, AppImages and Apple Silicon Mac app up as the
+# "scripting-latest-linux-mac" release, replacing the previous one. The Windows build has its own release
+# (windows_scripting.yml). Unlike the Windows zip these do not carry their own Python: each links the Python of the
+# machine that built it, which the release notes name (read from the binaries here). Intel Macs are left out.
+on:
+  workflow_run:
+    workflows: ["Build check"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write          # the release
+  actions: read            # the Build check run's artifacts
+
+jobs:
+  publish:
+    if: github.event.workflow_run.event == 'push'
+    runs-on: macos-15      # hdiutil and otool for the Mac app; objdump also reads the Linux binaries
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+    - name: Checkout the built commit
+      uses: actions/checkout@v6
+      with:
+        ref: ${{ github.event.workflow_run.head_sha }}
+
+    - name: Download the Build check artifacts
+      uses: actions/download-artifact@v8
+      with:
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        path: artifacts
+
+    - name: Package
+      shell: bash
+      run: |
+        set -euo pipefail
+        find artifacts -maxdepth 2 | sort
+        mkdir -p upload
+        notes="notes.md"
+        {
+          echo "Built from ${SHA::8} on main. Replaced by every new build of main."
+          echo
+          echo "These builds use the Python installed on your computer (the Windows build in scripting-latest carries its own):"
+          echo
+        } > "$notes"
+        copy_scripts() { rsync -a --exclude tests --exclude __pycache__ --exclude '*.pyc' scripts/ "$1/"; }
+
+        # Plain Linux builds: the binary plus gameProfiles, resources and scripts, as official releases do
+        for arch in x64 arm; do
+          bin="artifacts/cemu-bin-linux-$arch/Cemu"
+          [ -f "$bin" ] || { echo "no Linux $arch build"; continue; }
+          pkg="Cemu-scripting-linux-$arch"
+          mkdir -p "$pkg"
+          cp "$bin" "$pkg/Cemu"; chmod +x "$pkg/Cemu"
+          cp -R bin/gameProfiles bin/resources "$pkg/"
+          copy_scripts "$pkg/scripts"
+          tar czf "upload/$pkg.tar.gz" "$pkg"
+          py=$(objdump -p "$bin" 2>/dev/null | awk '/NEEDED/ && /python/ {print $2}' | head -1 || true)
+          echo "- Linux $arch (\`$pkg.tar.gz\`): needs \`${py:-libpython}\` (on Ubuntu / Debian: the matching \`libpython3.x\` package)" >> "$notes"
+        done
+
+        # AppImages: as built; scripts come from Cemu-scripts.zip (Tools > Python scripting > Choose folder)
+        for image in artifacts/cemu-appimage-*/*.AppImage; do
+          [ -f "$image" ] || continue
+          name=$(basename "$image")
+          cp "$image" "upload/Cemu-scripting-${name#Cemu-}"
+          echo "- AppImage \`Cemu-scripting-${name#Cemu-}\`: needs the same Python as the Linux build; get the scripts from \`Cemu-scripts.zip\`" >> "$notes"
+        done
+
+        # Apple Silicon Mac: the scripts are inside the app (Contents/SharedSupport/scripts)
+        dmg="artifacts/cemu-bin-macos-arm64/Cemu.dmg"
+        if [ -f "$dmg" ]; then
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/cemu-dmg "$dmg"
+          py=$(otool -L /tmp/cemu-dmg/Cemu.app/Contents/MacOS/Cemu | awk 'tolower($1) ~ /python/ {print $1}' | head -1 || true)
+          hdiutil detach /tmp/cemu-dmg
+          cp "$dmg" upload/Cemu-scripting-macos-arm64.dmg
+          echo "- Mac, Apple Silicon (\`Cemu-scripting-macos-arm64.dmg\`): needs \`${py:-a Python framework}\`; without it the app does not open. It is not signed: right-click > Open the first time." >> "$notes"
+        else
+          echo "no Apple Silicon Mac build"
+        fi
+
+        (cd scripts && zip -qr ../upload/Cemu-scripts.zip . -x 'tests/*' '*__pycache__*' '*.pyc')
+        echo "- \`Cemu-scripts.zip\`: the scripts folder on its own" >> "$notes"
+        cat "$notes"
+        ls -la upload
+
+    - name: Publish the scripting-latest-linux-mac release
+      shell: bash
+      run: |
+        gh release delete scripting-latest-linux-mac --yes --cleanup-tag || true
+        gh release create scripting-latest-linux-mac upload/* \
+          --target "$SHA" \
+          --title "Cemu with Python scripting (Linux and Mac, latest build)" \
+          --notes-file notes.md
