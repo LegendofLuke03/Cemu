@@ -92,6 +92,13 @@ class LazyJSON(dict):
         self.path, self.loaded = path, False
         self._text, self._at = None, 0
 
+    def reset(self, path=None):
+        """Forget the cached contents so the next use reads the file again (after the game data builder finishes)."""
+        if path is not None:
+            self.path = path
+        self.loaded, self._text, self._at = False, None, 0
+        self.clear()
+
     def load(self):
         """Read the rest of the file now. Marked loaded only once it is all in, so a frame that runs out of time
         (TimeoutError) leaves it to be read again rather than empty for good."""
@@ -184,6 +191,25 @@ class Assets:
         self._broken, self._resolved, self._fonts = set(), {}, {}
         self._frame, self._spent, self._count, self._loaded, self._pause = None, 0.0, 0, 0, 0
         self.waiting = 0                                             # pictures this frame's budget put off
+
+    def reload(self, root=None, actors=None):
+        """Re-read pictures.json from disk and drop cached images / name lookups (after the game data builder
+        finishes). Keeps the same Assets object so pages that hold it see the new index without a script restart."""
+        if root is not None:
+            self.root = root
+        if self.enabled and self._cache:
+            self.free()
+        self.forget()
+        self.index = read_json(os.path.join(self.root, "pictures.json"))
+        self.problem = ""
+        if not self.enabled:
+            self.problem = "This Cemu build cannot draw images (overlay.image is missing)"
+        elif not self.index:
+            self.problem = "No pictures yet: the game data is read from the running game (see the script output)"
+        self._actors = actors
+        self._resolved.clear()
+        self._fonts.clear()
+        self._broken.clear()
 
     # ------------------------------------------------------------------------------------ names
     def actor(self, name):

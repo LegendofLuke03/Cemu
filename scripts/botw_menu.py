@@ -8,7 +8,7 @@ rupees and more; warp, teleport, Move Link), Scene (Demo_ChangeScene to any stag
 RAM), Flag watcher (what just got set or unset, also as a feed over the game), Event flows (flowcharts; X runs an
 entry point).
 Pictures, fonts and data are read from the running game the first time the menu runs (botw/gamedata.py, into this
-user's own folder); nothing from the game ships with the scripts.
+user's own folder) and loaded into the menu when that build finishes; nothing from the game ships with the scripts.
 
 Button combinations (also while the menu is closed; see Options > Button combinations)
   L + R + left stick click               open / close the menu (hold L and R first)
@@ -33,16 +33,17 @@ import cemu
 from cemu import controller, event, overlay
 from botw import (actors, actorview, assets, calls, combos, editor, eventpage, eventpanel, flagspage, flagwatch,
                   game, gamedata, ground, groundinfo, hud, inputs, livepause,
-                  pages, playerstate,
+                  pages, physlayers, playerstate, quickset,
                   scenepage, selectmove, settings, state, theme, world, worldview)
 from ww import paths
 
 ACTORS = assets.read_json(os.path.join(assets.DECODE, "actors.json"))
 if not ACTORS:
     print("actors.json is missing or damaged: the game data is not built yet (it is read from the running game by "
-          "itself; see the script output, then open the menu again); attack, guard and maximum durability are hidden")
+          "itself; see the script output); it loads by itself when the build finishes")
 STATIC = assets.LazyJSON(os.path.join(assets.DECODE, "static.json"))          # read on first use: see LazyJSON
 FLAG_DATA = assets.LazyJSON(os.path.join(assets.DECODE, "flags.json"))
+STATIC_FOLDERS = assets.LazyJSON(os.path.join(assets.DECODE, "static_folders.json"))
 
 ASSETS = assets.Assets(assets.DECODE, ACTORS)
 STYLE = theme.Style(ASSETS)
@@ -99,6 +100,9 @@ SELECT_MOVE.stop_others = lambda _me: ACTOR_VIEWER.driving and ACTOR_VIEWER.stop
 ACTOR_VIEWER.stop_others = lambda _me: SELECT_MOVE.on and SELECT_MOVE.stop()
 SETTINGS.flag_watcher = FLAG_WATCHER
 GAME_DATA = gamedata.Builder()           # the menu's data, read from the running game into this user's folder
+SCENE_PAGE = scenepage.ScenePage(STYLE, ASSETS, assets.DECODE, STATIC,
+                                 assets.read_json_list(os.path.join(assets.DECODE, "maps.json")), SCENE,
+                                 STATIC_FOLDERS)
 MENU.root = [
     pages.Open("Inventory", INVENTORY_PAGE, "your items: edit, add, durability, pouch tabs"),
     pages.Open("Compendium", COMPENDIUM_PAGE, "every creature, item, weapon; A spawns it"),
@@ -106,10 +110,7 @@ MENU.root = [
     pages.Open("Map", MAP_PAGE, "top-down map: markers, objects; warp anywhere"),
     pages.Open("Player", PLAYER_PAGE, "Link: stats, ground, body; Move Link, part moves"),
     pages.Open("Actor viewer", ACTOR_VIEW_PAGE, "loaded actors nearby: camera, move, scale them"),
-    pages.Open("Scene", scenepage.ScenePage(STYLE, ASSETS, assets.DECODE, STATIC,
-                                            assets.read_json_list(os.path.join(assets.DECODE, "maps.json")), SCENE,
-                                            assets.LazyJSON(os.path.join(assets.DECODE, "static_folders.json"))),
-               "load any map, shrine or Divine Beast"),
+    pages.Open("Scene", SCENE_PAGE, "load any map, shrine or Divine Beast"),
     pages.Open("Flags (RAM)", FLAGS_PAGE, "every game flag: search, edit, watch"),
     pages.Open("Flag watcher", FLAG_WATCH_PAGE, "flags as they change, newest first"),
     pages.Open("Event flows", EVENT_PAGE, "event and demo flowcharts; X runs one"),
@@ -242,21 +243,82 @@ TIMEOUTS = []                             # seconds the frames that ran out of t
 GAME_DATA_STATE = ["idle", False]        # the builder's last state, and whether the start was tried
 
 
+def reload_decoded_data():
+    """Pick up pictures, flags, actors and map data from disk after the background builder finishes. Pages keep
+    their Assets / World objects; only the folder contents are refreshed (no script restart)."""
+    root = gamedata.folder()
+    assets.DECODE = root
+    actors = assets.read_json(os.path.join(root, "actors.json"))
+    ACTORS.clear()
+    ACTORS.update(actors)
+    ASSETS.reload(root, ACTORS)
+    STYLE._fits.clear()
+    FLAG_DATA.reset(os.path.join(root, "flags.json"))
+    STATIC.reset(os.path.join(root, "static.json"))
+    STATIC_FOLDERS.reset(os.path.join(root, "static_folders.json"))
+    WORLD.decode, WORLD.static = root, STATIC
+    WORLD.cache.clear()
+    WORLD._markers = None
+    WORLD_VIEW.decode, WORLD_VIEW.actors = root, ACTORS
+    WORLD_VIEW.ground_info.decode = root
+    WORLD_VIEW.ground_info.quarters.clear()
+    WORLD_VIEW.ground_info.loaded.clear()
+    WORLD_VIEW.ground_info.problem, WORLD_VIEW.ground_info.last = "", None
+    EVENT_PANEL.flow_events.decode = root
+    EVENT_PANEL.flow_events.cache.clear()
+    EVENT_PAGE.decode = root
+    EVENT_PAGE.flows = EVENT_PAGE.demos = None
+    EVENT_PAGE.graphs.clear()
+    if hasattr(EVENT_PAGE, "_demo_names"):
+        EVENT_PAGE._demo_names = None
+    SCENE_PAGE.decode, SCENE_PAGE.static, SCENE_PAGE.folders = root, STATIC, STATIC_FOLDERS
+    SCENE_PAGE.maps = assets.read_json_list(os.path.join(root, "maps.json"))
+    SCENE_PAGE.groups = None
+    COMPENDIUM_PAGE.groups = None
+    MAP_PAGE._placed = None
+    FLAGS_PAGE.flags = FLAG_DATA
+    FLAGS_PAGE.opened()
+    FLAGS_PAGE.hash_offsets.clear()
+    FLAGS_PAGE.layouts.clear()
+    FLAGS_PAGE._index.clear()
+    FLAGS_PAGE._names = None
+    POUCH.actors = ACTORS
+    SESSION.actors = ACTORS
+    SESSION.spawner.actors = ACTORS
+    INVENTORY_PAGE.actors = ACTORS
+    COMPENDIUM_PAGE.actors = ACTORS
+    SESSION.key_items.reset(os.path.join(root, "key_items.json"))
+    SESSION._change_lists = None
+    weapons = sorted(name for name, info in ACTORS.items()
+                     if info.get("profile") in game.PROFILE_TYPE and not name.endswith(("_Far", "_Demo")))
+    SESSION.equipment = {index: name for index, name in enumerate(weapons)}
+    quickset.clear_caches(root)
+    physlayers.clear_cache()
+    icons = len(ASSETS.names("icons"))
+    comps = len(ASSETS.names("compendium"))
+    tiles = len(ASSETS.names("maptex"))
+    print(f"botw_menu: loaded game data from {root} ({icons} icons, {comps} compendium, {tiles} map tiles)")
+    return icons, comps, tiles
+
+
 def game_data_status():
     """Build the game data by itself, in the background, when there is none for this game version yet (or it was
-    stopped half way). Quiet: only the script output says when it starts and ends; the next start of the menu
-    uses it."""
+    stopped half way). When it finishes, reload pictures / flags / maps in place (no script restart)."""
     if not GAME_DATA_STATE[1] and STATE.frame >= 300 and not STATE.loading:
         GAME_DATA_STATE[1] = True
         if gamedata.wanted(cemu.get_game_info()) and GAME_DATA.start():
             print(f"botw_menu: building the game data from the game into {gamedata.folder()} (in the background)")
     if GAME_DATA.state != GAME_DATA_STATE[0]:
-        GAME_DATA_STATE[0] = GAME_DATA.state
-        if GAME_DATA.state in ("done", "failed"):
+        previous, GAME_DATA_STATE[0] = GAME_DATA_STATE[0], GAME_DATA.state
+        if GAME_DATA.state in ("collision", "done"):
+            # "collision": pictures/flags are already complete; "done": ground collision files too.
+            reload_decoded_data()
             print("botw_menu: " + GAME_DATA.status())
-            MENU.toast("Game data ready: restart botw_menu (Tools > Python scripting) to load it"
-                       if GAME_DATA.state == "done" else GAME_DATA.status()[:100],
-                       theme.OK if GAME_DATA.state == "done" else theme.BAD)
+            if GAME_DATA.state == "collision" or previous != "collision":
+                MENU.toast("Game data loaded", theme.OK)
+        elif GAME_DATA.state == "failed":
+            print("botw_menu: " + GAME_DATA.status())
+            MENU.toast(GAME_DATA.status()[:100], theme.BAD)
 
 
 @event.on_frameadvance

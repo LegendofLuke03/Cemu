@@ -57,6 +57,11 @@ def load(decode):
     return TABLES
 
 
+def clear_cache():
+    """Drop the layer tables so the next load() reads physics_layers.json again."""
+    TABLES.clear()
+
+
 def decode_word(word, sensor):
     """(layer name, ground hit types it stops or None, own ground hit type or None) of a filter word."""
     names = SENSOR_LAYERS if sensor else ENTITY_LAYERS

@@ -3,8 +3,9 @@
 Nothing derived from the game ships with this Cemu fork. The first time the menu runs with the game, it reads the
 game's own files through Cemu (cemu.files: base, update and DLC as the game sees them) on a background thread and
 writes what botw/decode.py makes into a folder of this user's (folder()). The game keeps running meanwhile and
-nothing is shown over it (the script output says when it starts and ends); the next start of the menu loads it.
-Later runs reuse the folder and only build again when the game's version changes.
+nothing is shown over it (the script output says when it starts and ends); the menu then loads that folder in
+place (pictures, flags, maps) without a script restart. Later runs reuse the folder and only build again when
+the game's version changes.
 
     folder()                    where the data goes (CEMU_BOTW_DATA overrides it)
     Builder().start()           build it now (the menu does this by itself when the data is missing or old)
@@ -129,7 +130,7 @@ class Builder:
             last = self.lines[-1] if self.lines else "starting"
             return f"Reading game data from the game ({seconds} s): {last}"
         if self.state == "done":
-            return "game data ready; the menu loads it the next time it starts"
+            return "game data ready; the menu loads it now"
         if self.state == "failed":
             return f"Game data: {self.error}"
         if self.state == "stopped":
@@ -149,21 +150,34 @@ class Builder:
         try:
             sys.setswitchinterval(0.001)          # give the GIL back to the game thread often
             files = self.files or _cemu_files()
-            stamp = dict(stamp_of(self.info or {}), complete=False)
             os.makedirs(self.out, exist_ok=True)
-            write_stamp(self.out, stamp)
+            previous = read_stamp(self.out) or {}
+            # Pictures/flags already complete, only collision left: finish that without clearing complete=
+            # (clearing it made a mid-build script restart treat flag names as missing and freeze a partial
+            # pictures.json until the next start).
+            only_collision = (previous.get("complete") is True and not previous.get("collision")
+                              and all(previous.get(key) == value for key, value in stamp_of(self.info or {}).items()))
             game = decode.Dump(files=decode.GameFiles(files),
                                layers=decode.game_layers(int((self.info or {}).get("title_id", 0))))
-            parts = type("Parts", (), {part: part != "collision" for part in decode.PARTS})()
             decode.LOG = self.say                  # decode.py's progress lines go to the script output
+            finished = True
             try:
-                finished = decode.run(game, self.out, parts, stop=self.check)
-                if finished:                       # usable from here on; the collision files come last
-                    stamp["complete"] = True
-                    stamp["built"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                    write_stamp(self.out, stamp)
+                if only_collision:
+                    stamp = dict(previous)
                     self.state = "collision"
+                    self.say("finishing collision files")
                     decode.collision(game, self.out, self.check)
+                else:
+                    stamp = dict(stamp_of(self.info or {}), complete=False)
+                    write_stamp(self.out, stamp)
+                    parts = type("Parts", (), {part: part != "collision" for part in decode.PARTS})()
+                    finished = decode.run(game, self.out, parts, stop=self.check)
+                    if finished:                   # usable from here on; the collision files come last
+                        stamp["complete"] = True
+                        stamp["built"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                        write_stamp(self.out, stamp)
+                        self.state = "collision"
+                        decode.collision(game, self.out, self.check)
             finally:
                 decode.LOG = print
             if not finished or self.cancel.is_set():

@@ -506,6 +506,34 @@ class Loader(unittest.TestCase):
                                  for dx, dy in ((-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o))]
                          + [("text", (5, 6), 0xFF112233, "Text", 20)])
 
+    def test_reload_picks_up_new_pictures(self):
+        """After the game data builder finishes, Assets.reload() must see the new pictures.json without a restart."""
+        empty = self.root / "empty"
+        empty.mkdir()
+        a = assets.Assets(str(empty))
+        self.assertIn("read from the running game", a.problem)
+        self.assertFalse(a.has("N0"))
+        self.index.setdefault("maptex", {})
+        self.put("icons", "N0", 96, 96)
+        self.put("compendium", "Wide", 200, 100)
+        self.put("maptex", "MapTex1_D-6", 16, 16)
+        (self.root / "pictures.json").write_text(json.dumps(self.index))
+        a.reload(str(self.root))
+        self.assertEqual(a.problem, "")
+        self.assertTrue(a.has("N0") and a.has("Wide", "compendium") and a.has("MapTex1_D-6", "maptex"))
+        self.assertTrue(a.draw_icon("N0", (0, 0), (9, 9)))
+
+    def test_lazy_json_reset(self):
+        path = self.root / "flags.json"
+        path.write_text(json.dumps({"1": ["One", "bool", 0, 0, 0]}))
+        data = assets.LazyJSON(str(path))
+        self.assertEqual(data.get("1")[0], "One")
+        path.write_text(json.dumps({"2": ["Two", "s32", 0, 0, 0]}))
+        data.reset()
+        self.assertFalse(data.loaded)
+        self.assertEqual(data.get("2")[0], "Two")
+        self.assertNotIn("1", data)
+
     def test_old_cemu(self):
         saved = cemu.overlay.image
         del cemu.overlay.image
