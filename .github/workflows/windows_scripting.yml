@@ -89,6 +89,10 @@ jobs:
         if ($LASTEXITCODE -ge 8) { exit $LASTEXITCODE }
         New-Item -ItemType Directory -Force "$dest/Lib/site-packages" | Out-Null
         if (!(Test-Path "$dest/Lib/os.py")) { throw "python/Lib/os.py is missing" }
+        # What the menu's game data build needs beyond the standard library (Pillow: compendium photos, evfl: event flows)
+        & "$py/python.exe" -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --target "$dest/Lib/site-packages" -r scripts/botw/requirements.txt
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if (!(Test-Path "$dest/Lib/site-packages/PIL") -or !(Test-Path "$dest/Lib/site-packages/evfl")) { throw "Pillow or evfl is missing" }
         Get-ChildItem $out | Format-Table Name, Length
         exit 0
 
@@ -113,4 +117,4 @@ jobs:
         gh release create scripting-latest Cemu-scripting-windows-x64.zip \
           --target "$GITHUB_SHA" \
           --title "Cemu with Python scripting (Windows, latest build)" \
-          --notes "Built from ${GITHUB_SHA::8} on main. Unzip and run Cemu.exe: Python is included (the python folder), scripts are in the scripts folder (Tools > Python scripting). Replaced by every new build of main."
+          --notes "Built from ${GITHUB_SHA::8} on main. Unzip and run Cemu.exe: Python is included (the python folder, with Pillow and evfl), scripts are in the scripts folder (Tools > Python scripting). The BotW menu reads its game data (icons, map, flags, event flows, ...) from the running game the first time, in the background, into %LOCALAPPDATA%\\Cemu\\scripting\\botw\\gamedata; restart the menu once it says the data is ready. Replaced by every new build of main."

@@ -1,0 +1,4 @@
+# What botw/decode.py needs beyond the standard library when the menu builds its game data from the game. The
+# Windows and Mac packages carry them in their own Python; with another Python: python3 -m pip install -r this file
+Pillow          # the compendium photos (JPEG)
+evfl==1.3.0     # the event flowcharts
