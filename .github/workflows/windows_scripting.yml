@@ -1,0 +1,98 @@
+name: Windows build with Python scripting
+
+# Builds Cemu for Windows with the embedded Python scripting and uploads a zip that runs on a PC without Python:
+# Cemu.exe, the Python DLLs, a "python" folder (Cemu uses it instead of an installed Python, see Scripting.cpp), the
+# scripts folder, gameProfiles and resources. Download it from the run's page (Actions tab, "Artifacts").
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write          # vcpkg keeps built libraries in the fork's GitHub packages, so later builds are faster
+
+env:
+  VCPKG_ROOT: "${{github.workspace}}/dependencies/vcpkg"
+  VCPKG_BINARY_SOURCES: 'clear;nuget,GitHub,readwrite'
+  VCPKG_FORCE_DOWNLOADED_BINARIES: true
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  build-windows-scripting:
+    runs-on: windows-2022
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@v6
+      with:
+        submodules: "recursive"
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        architecture: x64
+
+    - name: Setup cmake
+      uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '3.29.0'
+
+    - name: Bootstrap vcpkg
+      run: |
+        ./dependencies/vcpkg/bootstrap-vcpkg.bat
+
+    - name: Setup NuGet credentials for vcpkg
+      shell: 'bash'
+      run: |
+        `./dependencies/vcpkg/vcpkg.exe fetch nuget | tail -n 1` \
+        sources add \
+        -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+        -storepasswordincleartext \
+        -name "GitHub" \
+        -username "${{ github.repository_owner }}" \
+        -password "${{ secrets.GITHUB_TOKEN }}"
+        `./dependencies/vcpkg/vcpkg.exe fetch nuget | tail -n 1` \
+        setapikey "${{ secrets.GITHUB_TOKEN }}" \
+        -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+
+    - name: cmake
+      run: |
+        mkdir -p build
+        cd build
+        cmake .. -DCMAKE_BUILD_TYPE=release -DVCPKG_INSTALL_OPTIONS="--clean-after-build" "-DPython3_ROOT_DIR=$env:pythonLocation" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /PDBALTPATH:Cemu.pdb"
+
+    - name: Build Cemu
+      run: |
+        cd build
+        cmake --build . --config release
+
+    - name: Package
+      shell: pwsh
+      run: |
+        $out = "package/Cemu-scripting"
+        New-Item -ItemType Directory -Force $out | Out-Null
+        # bin holds Cemu_release.exe, the Python DLLs and scripts (copied by the build), gameProfiles and resources
+        Copy-Item -Recurse bin/* $out -Exclude "*.pdb", "*.ilk"
+        Rename-Item "$out/Cemu_release.exe" "Cemu.exe"
+        # A copy of the Python install the build used: Cemu prefers python\Lib\os.py next to Cemu.exe
+        $py = $env:pythonLocation
+        $dest = "$out/python"
+        New-Item -ItemType Directory -Force $dest | Out-Null
+        Copy-Item "$py/python.exe", "$py/python3*.dll", "$py/vcruntime140*.dll" $dest
+        Copy-Item -Recurse "$py/DLLs" $dest
+        robocopy "$py/Lib" "$dest/Lib" /E /NFL /NDL /NJH /NJS /XD __pycache__ test idlelib tkinter turtledemo site-packages
+        if ($LASTEXITCODE -ge 8) { exit $LASTEXITCODE }
+        New-Item -ItemType Directory -Force "$dest/Lib/site-packages" | Out-Null
+        if (!(Test-Path "$dest/Lib/os.py")) { throw "python/Lib/os.py is missing" }
+        Get-ChildItem $out | Format-Table Name, Length
+        exit 0
+
+    - name: Upload
+      uses: actions/upload-artifact@v6
+      with:
+        name: Cemu-scripting-windows-x64
+        path: package/
