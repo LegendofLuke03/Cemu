@@ -113,6 +113,12 @@ class FlagsPage(Grid):
             except StopIteration:
                 self.builders.pop(name, None)
             return self.lists.get(name, [])
+        # flags.json names must be in before rows are built; otherwise every flag shows as 0xHASH until restart.
+        if hasattr(self.flags, "loaded") and not self.flags.loaded:
+            self.flags.load_step()
+            if not self.flags.loaded:
+                self.progress[name] = "Loading flag names..."
+                return []
         param = tables()
         if not param:
             self.progress[name] = "game data is not loaded"
