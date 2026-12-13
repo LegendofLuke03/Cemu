@@ -1,7 +1,7 @@
 {
  "menu": {
   "size": 12.0,
-  "rows": 12,
+  "rows": 30,
   "width": 580.0,
   "value_column": 260.0,
   "block_game": true,
@@ -12,51 +12,73 @@
    0.0,
    0.0
   ],
-  "pin_origin": null
+  "pin_origin": [
+   717.0,
+   0.0
+  ]
  },
  "input_display": {
-  "enabled": true,
+  "enabled": false,
   "origin": [
-   1128.0,
+   573.0,
    587.5
   ],
   "scale": 1.0
  },
  "view": {
+  "debug_rows": false,
   "collision": false,
   "collision_other": true,
   "collision_filled": false,
-  "colliders": false,
+  "collision_colors": "material",
+  "collision_legend": false,
   "origins": false,
   "labels": true,
   "areas": false,
   "inspect": true,
   "radius": 1000000.0,
+  "draw_distance": 5000.0,
   "fovy_degrees": 50.0,
-  "auto_fovy": true,
-  "opacity": 0.6,
+  "opacity": 0.6000000000000001,
   "behind_terrain": true,
   "respawn": false,
-  "save_point": true,
+  "save_point": false,
   "horses": false,
   "shrine_radius": false,
   "unload_radius": false,
   "trigger_contact": true,
   "soul": false,
+  "attention": false,
+  "prompt_triggers": false,
   "load_mode": "radius",
   "loaded_check": false,
-  "live_actors": true,
+  "live_actors": false,
   "live_colliders": false,
   "live_labels": true,
   "elevator_unload": false,
-  "fast_labels": true,
-  "ground_link": true,
+  "ground_link": false,
   "ground_horse": false,
   "ground_triangle": false,
-  "type_bounds": true,
   "loaded_only": false,
+  "areas_loaded": true,
   "object_panel": true,
-  "live_panel": true
+  "live_panel": true,
+  "colliders_by_shape": false,
+  "fill_areas": false,
+  "fill_colliders": false,
+  "fill_player": false,
+  "fill_shrines": false,
+  "collider_labels": true,
+  "body_arrows": false,
+  "surf_board": false,
+  "surf_impulse": false,
+  "horse_slide": false,
+  "ledge_guard": false,
+  "locked_state": false,
+  "link_normal": false,
+  "link_ragdoll": false,
+  "link_controller": false,
+  "link_labels": true
  },
  "origin_types": {
   "enemy": true,
@@ -72,12 +94,143 @@
   "object": true,
   "other": true
  },
+ "live_pause": {
+  "always": false,
+  "hide_backdrop": false
+ },
+ "area_kinds": {
+  "event": true,
+  "warp": true,
+  "location": true,
+  "bgm": true,
+  "weather": true,
+  "culling": true,
+  "airwall": true,
+  "area": true,
+  "tag": true
+ },
+ "body_roles": {
+  "attack": true,
+  "target": true,
+  "push": true,
+  "chemical": true,
+  "other": true
+ },
+ "board_parts": {
+  "shape": true,
+  "axes": true,
+  "spin": true,
+  "ghost": true,
+  "velocity": true,
+  "pose": true,
+  "link": true,
+  "labels": true
+ },
+ "impulse_parts": {
+  "point": true,
+  "line": true,
+  "impulse": true,
+  "linear": true,
+  "angular": true,
+  "labels": true
+ },
+ "link_parts": {
+  "Body": true,
+  "Head": true,
+  "InDoorSensor": true,
+  "SensorForArea": true,
+  "TgtChemical": true,
+  "AtkPlayerBody": true,
+  "ClimbBody": true,
+  "ClimbEndCheck": true,
+  "ClimbEndCheckS": true,
+  "ClimbMoveCheck": true,
+  "ClimbMoveCheckBack": true,
+  "Riding": true,
+  "RollingBody": true,
+  "Cleaning": true,
+  "SurfingBody": true,
+  "SurfingCharacter": true,
+  "ExtendEmitterSensor": true,
+  "Other": true,
+  "Ragdoll_Skl_Root": true,
+  "Ragdoll_Spine_1": true,
+  "Ragdoll_Head": true,
+  "Ragdoll_Arm_1_L": true,
+  "Ragdoll_Arm_2_L": true,
+  "Ragdoll_Wrist_L": true,
+  "Ragdoll_Arm_1_R": true,
+  "Ragdoll_Arm_2_R": true,
+  "Ragdoll_Wrist_R": true,
+  "Ragdoll_Leg_1_L": true,
+  "Ragdoll_Leg_2_L": true,
+  "Ragdoll_Ankle_L": true,
+  "Ragdoll_Leg_1_R": true,
+  "Ragdoll_Leg_2_R": true,
+  "Ragdoll_Ankle_R": true,
+  "Standing": true,
+  "Crouching": true,
+  "Climbing": true
+ },
+ "attention_parts": {
+  "line": true,
+  "lock": true,
+  "action": true
+ },
+ "trigger_parts": {
+  "prompts": true,
+  "targets": true,
+  "sight": true,
+  "others": true,
+  "labels": true,
+  "fill": false
+ },
+ "collision_parts": {
+  "heightmap": true,
+  "water": true,
+  "ground": true,
+  "objects": true,
+  "trees": true,
+  "climb": true,
+  "other": true
+ },
+ "collision_shapes": {
+  "hkpBvCompressedMeshShape": true,
+  "hkpBoxShape": true,
+  "hkpCapsuleShape": true,
+  "hkpCylinderShape": true,
+  "hkpConvexVerticesShape": true,
+  "hkpSphereShape": true
+ },
  "event_panel": {
   "enabled": true,
   "origin": [
-   0.0,
-   582.5
+   930.0,
+   315.0
   ]
+ },
+ "ground_panel": {
+  "enabled": false,
+  "origin": [
+   0.0,
+   257.5
+  ]
+ },
+ "player_state": {
+  "enabled": true,
+  "origin": [
+   947.5,
+   207.5
+  ]
+ },
+ "flag_feed": {
+  "enabled": true,
+  "origin": [
+   0.0,
+   80.0
+  ],
+  "seconds": 4.0,
+  "rows": 8
  },
  "combos": {
   "menu": [
@@ -104,10 +257,9 @@
    "ZR"
   ],
   "focus": [
-   "Down",
    "L",
    "R",
-   "ZL"
+   "StickR"
   ],
   "despawn": [
    "Down",
@@ -131,14 +283,5 @@
    "R",
    "Plus"
   ]
- },
- "flag_feed": {
-  "enabled": true,
-  "origin": [
-   250.0,
-   0.0
-  ],
-  "seconds": 2.0,
-  "rows": 6
  }
 }

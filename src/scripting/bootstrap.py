@@ -470,6 +470,12 @@ def _mesh(group, positions, colors, lines=False, on_top=False, thickness=0.0, op
                      float(max_distance))
 
 
+def _mesh_set_distance(group, max_distance=0.0):
+    """Change a group's draw distance without re-uploading its geometry (0 = the camera's)."""
+    _context()
+    _native.mesh_set_distance(int(group), float(max_distance))
+
+
 def _mesh_camera(view, proj, *, flip_y=False, fill_opacity=1.0, line_opacity=1.0,
                  max_distance=0.0, line_thickness=1.0, max_triangles=20000, enabled=True, background=0,
                  occlude=False, occluder_distance=0.0):
@@ -491,6 +497,7 @@ def _mesh_occluder(positions):
 
 
 overlay.mesh = _mesh
+overlay.mesh_set_distance = _mesh_set_distance if hasattr(_native, "mesh_set_distance") else None
 overlay.mesh_camera = _mesh_camera
 overlay.mesh_occluder = _mesh_occluder
 overlay.clear_mesh = _native.mesh_clear
