@@ -91,7 +91,7 @@ class FlagsPage(Grid):
                 best, best_score = offset, score
         return best if best_score >= len(sample) else None
 
-    CHUNK = 2500                               # flags read per frame while a kind loads (the frame budget)
+    CHUNK = 1200                               # flags read per frame while a kind loads (the frame budget)
 
     def load(self):
         """The rows of the current kind. A kind is read over several frames (42,000 bool flags in one frame took

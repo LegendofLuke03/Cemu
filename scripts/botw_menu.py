@@ -242,13 +242,25 @@ TIMEOUTS = []                             # seconds the frames that ran out of t
 
 GAME_DATA_STATE = ["idle", False]        # the builder's last state, and whether the start was tried
 # Counts last applied by reload_decoded_data / progressive_reload_check (so Inventory updates during the build).
-GAME_DATA_SEEN = {"icons": 0, "compendium": 0, "maptex": 0, "flows": 0}
+GAME_DATA_SEEN = {"icons": 0, "compendium": 0, "maptex": 0, "flows": 0, "flags_meta": None}
 _PROGRESSIVE_AT = [0.0]                  # monotonic time of the last mid-build reload attempt
+
+
+def _file_meta(path):
+    try:
+        stat = os.stat(path)
+        return stat.st_mtime_ns, stat.st_size
+    except OSError:
+        return None
 
 
 def reload_decoded_data():
     """Pick up pictures, flags, actors and map data from disk after the background builder finishes. Pages keep
-    their Assets / World objects; only the folder contents are refreshed (no script restart)."""
+    their Assets / World objects; only the folder contents are refreshed (no script restart).
+
+    Flag lists are cleared only when flags.json actually changed. Progressive picture reloads used to call
+    FlagsPage.opened() every time, forcing the flag watcher to rebuild ~42k FlagRows under GIL pressure from the
+    collision builder and blowing Cemu's 250 ms frame budget (TimeoutError in FlagRow)."""
     root = gamedata.folder()
     assets.DECODE = root
     actors = assets.read_json(os.path.join(root, "actors.json"))
@@ -256,7 +268,11 @@ def reload_decoded_data():
     ACTORS.update(actors)
     ASSETS.reload(root, ACTORS)
     STYLE._fits.clear()
-    FLAG_DATA.reset(os.path.join(root, "flags.json"))
+    flags_path = os.path.join(root, "flags.json")
+    flags_meta = _file_meta(flags_path)
+    flags_changed = flags_meta != GAME_DATA_SEEN.get("flags_meta")
+    if flags_changed:
+        FLAG_DATA.reset(flags_path)
     STATIC.reset(os.path.join(root, "static.json"))
     STATIC_FOLDERS.reset(os.path.join(root, "static_folders.json"))
     WORLD.decode, WORLD.static = root, STATIC
@@ -280,11 +296,13 @@ def reload_decoded_data():
     COMPENDIUM_PAGE.groups = None
     MAP_PAGE._placed = None
     FLAGS_PAGE.flags = FLAG_DATA
-    FLAGS_PAGE.opened()
-    FLAGS_PAGE.hash_offsets.clear()
-    FLAGS_PAGE.layouts.clear()
-    FLAGS_PAGE._index.clear()
-    FLAGS_PAGE._names = None
+    if flags_changed:
+        FLAGS_PAGE.opened()
+        FLAGS_PAGE.hash_offsets.clear()
+        FLAGS_PAGE.layouts.clear()
+        FLAGS_PAGE._index.clear()
+        FLAGS_PAGE._names = None
+        FLAG_WATCHER.reset()
     POUCH.actors = ACTORS
     SESSION.actors = ACTORS
     SESSION.spawner.actors = ACTORS
@@ -301,7 +319,7 @@ def reload_decoded_data():
     comps = len(ASSETS.names("compendium"))
     tiles = len(ASSETS.names("maptex"))
     flows = len(assets.read_json_list(os.path.join(root, "eventflows.json")))
-    GAME_DATA_SEEN.update(icons=icons, compendium=comps, maptex=tiles, flows=flows)
+    GAME_DATA_SEEN.update(icons=icons, compendium=comps, maptex=tiles, flows=flows, flags_meta=flags_meta)
     print(f"botw_menu: loaded game data from {root} ({icons} icons, {comps} compendium, {tiles} map tiles)")
     return icons, comps, tiles
 
