@@ -173,6 +173,11 @@ class Native(types.ModuleType):
         self.mesh_colors[group] = tuple(colors)
         self.mesh_distance[group] = max_distance
 
+    def mesh_set_distance(self, group, max_distance=0.0):
+        """Cheap draw-distance update (matches Scripting.cpp MeshSetDistance)."""
+        if group in self.meshes:
+            self.mesh_distance[group] = max_distance
+
     def mesh_clear(self):
         self.meshes.clear()
 
@@ -2546,9 +2551,13 @@ class NewTools(Host):
         view.loaded_key = None                                              # (new data: load again)
         native.counting = True                                              # coloured within the frame's budget
         try:
-            self.frames(2)
+            for _ in range(90):                                             # amortised rebuild: several frames
+                self.frames(1)
+                if view.collision_building is None and native.meshes.get(0, (0,))[0] == 9 * big:
+                    break
         finally:
             native.counting = False
+        self.assertIsNone(view.collision_building)
         self.assertEqual(native.meshes[0][0], 9 * big)
         self.assertEqual(view.legend[0][0], "Grass")
         del groups[("ground", worldview.SURFACE_KINDS[0])]
@@ -2565,8 +2574,11 @@ class NewTools(Host):
         self.frames(1)
         self.assertEqual((native.mesh_distance[terrain], native.meshes[terrain][0], view.loaded_key), (120.0, 18, key))
         new_mesh = worldview.overlay.mesh                                   # an older Cemu: no per-group distance
+        old_set_distance = getattr(worldview.overlay, "mesh_set_distance", None)
         worldview.overlay.mesh = lambda group, positions, colors, lines=False, on_top=False, thickness=0.0, \
             opacity=-1.0: new_mesh(group, positions, colors, lines, on_top, thickness, opacity)
+        worldview.overlay.mesh_set_distance = None
+        worldview.DRAW["set_distance"] = False
         try:
             view.draw_distance = 200.0
             self.frames(1)
@@ -2574,7 +2586,9 @@ class NewTools(Host):
             self.assertEqual((native.meshes[terrain][0], native.mesh_distance[terrain]), (18, 0.0))
         finally:
             worldview.overlay.mesh = new_mesh
+            worldview.overlay.mesh_set_distance = old_set_distance
             worldview.DRAW["supported"] = True
+            worldview.DRAW["set_distance"] = True
         view.collision_parts["water"] = True                                # the terrain hides what is behind it:
         view.behind_terrain = False                                         # heightmap first, within Cemu's limit
         cap = worldview.MAX_PRIMITIVES

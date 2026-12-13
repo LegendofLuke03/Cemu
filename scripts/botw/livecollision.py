@@ -92,6 +92,7 @@ LAYERS = (("ground", ("EntityGround", "EntityGroundSmooth", "EntityGroundRough")
 LAYER_OF = {name: key for key, names in LAYERS for name in names}
 RESCAN_FRAMES = 30                      # how often the fixed island is read again for bodies that came or went
 PUBLISH_SECONDS = 2.0                   # how often newly decoded triangles are handed to the world view (a reload)
+PUBLISH_BUSY_SECONDS = 5.0              # while bodies are still decoding: publish less often (each publish rebuilds meshes)
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
@@ -481,6 +482,8 @@ class LiveStatic:
         self.wanted = None            # quarter names the world view asked for last (None: every loaded body)
         self.keep = None              # quarter names whose decoded bodies stay cached
         self.timing = [0.0, 0]        # seconds spent decoding, triangles made (for the World view page)
+        self._groups_key = None       # (version, quarters) of the cached merge
+        self._groups_cache = {}
 
     def keys_for(self, quarters):
         return [key for key in self.bodies if quarters is None or quarter_of_name(key[2]) in quarters]
@@ -535,10 +538,13 @@ class LiveStatic:
         spent = time.perf_counter() - started
         self.timing[0] += spent
         now = time.perf_counter()
-        if self.unpublished and (self.job is None and not self.pending() or now - self.published_at > PUBLISH_SECONDS):
+        idle = self.job is None and not self.pending()
+        wait = PUBLISH_SECONDS if idle else PUBLISH_BUSY_SECONDS
+        if self.unpublished and (idle or now - self.published_at > wait):
             self.unpublished = False
             self.published_at = now
             self.version += 1
+            self._groups_key = None
         return spent
 
     @property
@@ -552,13 +558,17 @@ class LiveStatic:
     def groups(self, quarters):
         """{(layer, kind): (array('f') triangles, array('I') material words)} of the decoded bodies of these
         quarters (None: all loaded); layer: a LAYERS key or 'other'."""
+        key = (self.version, quarters)
+        if key == self._groups_key:
+            return self._groups_cache
         merged = {}
-        for key in self.keys_for(quarters):
-            layer = layer_of(key[2])
-            for kind, (values, materials) in self.done.get(key, {}).items():
+        for body_key in self.keys_for(quarters):
+            layer = layer_of(body_key[2])
+            for kind, (values, materials) in self.done.get(body_key, {}).items():
                 into = piece(merged, (layer, kind))
                 into[0].extend(values)
                 into[1].extend(materials)
+        self._groups_key, self._groups_cache = key, merged
         return merged
 
 

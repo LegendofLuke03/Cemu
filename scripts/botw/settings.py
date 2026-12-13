@@ -96,7 +96,12 @@ class Settings:
         for key, value in view.items():
             if key in VIEW_KEYS and hasattr(self.view, key) and isinstance(value, (bool, int, float, str)) \
                     and isinstance(value, str) == isinstance(getattr(self.view, key), str):
-                setattr(self.view, key, type(getattr(self.view, key))(value))
+                cast = type(getattr(self.view, key))(value)
+                if key in ("draw_distance", "radius") and isinstance(cast, float):
+                    import math
+                    if not math.isfinite(cast) or cast < 0:
+                        continue                          # keep the built-in default (NaN broke overlay.mesh)
+                setattr(self.view, key, cast)
         panel = data.get("event_panel") or {}
         if self.event_panel is not None and isinstance(panel, dict):
             if isinstance(panel.get("enabled"), bool):
