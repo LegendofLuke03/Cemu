@@ -2,8 +2,9 @@ name: Release Linux and Mac builds
 
 # After each "Build check" of main, puts its Linux builds, AppImages and Apple Silicon Mac app up as the
 # "scripting-latest-linux-mac" release, replacing the previous one. The Windows build has its own release
-# (windows_scripting.yml). Unlike the Windows zip these do not carry their own Python: each links the Python of the
-# machine that built it, which the release notes name (read from the binaries here). Intel Macs are left out.
+# (windows_scripting.yml). The Mac app carries its own Python (build.yml, dist/macos/bundle_python.py); the Linux
+# builds link the Python of the machine that built them, which the release notes name (read from the binaries here).
+# Intel Macs are left out.
 on:
   workflow_run:
     workflows: ["Build check"]
@@ -45,7 +46,7 @@ jobs:
         {
           echo "Built from ${SHA::8} on main. Replaced by every new build of main."
           echo
-          echo "These builds use the Python installed on your computer (the Windows build in scripting-latest carries its own):"
+          echo "The Mac app carries its own Python (with Pillow and evfl). The Linux builds use the Python installed on your computer; for the BotW menu's full game data also install what it reads the game with: \`python3 -m pip install Pillow evfl\`."
           echo
         } > "$notes"
         copy_scripts() { rsync -a --exclude tests --exclude __pycache__ --exclude '*.pyc' scripts/ "$1/"; }
@@ -78,8 +79,12 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/cemu-dmg "$dmg"
           py=$(otool -L /tmp/cemu-dmg/Cemu.app/Contents/MacOS/Cemu | awk 'tolower($1) ~ /python/ {print $1}' | head -1 || true)
           hdiutil detach /tmp/cemu-dmg
-          cp "$dmg" upload/Cemu-scripting-macos-arm64.dmg
-          echo "- Mac, Apple Silicon (\`Cemu-scripting-macos-arm64.dmg\`): needs \`${py:-a Python framework}\`; without it the app does not open. It is not signed: right-click > Open the first time." >> "$notes"
+          if [[ "$py" == @executable_path/* ]]; then
+            cp "$dmg" upload/Cemu-scripting-macos-arm64.dmg
+            echo "- Mac, Apple Silicon (\`Cemu-scripting-macos-arm64.dmg\`): Python included. It is not signed: right-click > Open the first time." >> "$notes"
+          else
+            echo "::warning::the Mac app links ${py:-no Python} instead of its own copy; it is left out of the release"
+          fi
         else
           echo "no Apple Silicon Mac build"
         fi

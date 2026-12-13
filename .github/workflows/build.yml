@@ -247,6 +247,14 @@ jobs:
         sudo mkdir -p /usr/local/lib
         sudo cp MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib /usr/local/lib
 
+    # A python.org (universal) Python for the scripting: the app carries a copy of it (bundle_python.py below), so it
+    # opens on Macs without that Python, and both architectures can link it (Homebrew's is arm64 only)
+    - name: "Install Python"
+      run: |
+        curl -L -o python.pkg https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg
+        sudo installer -pkg python.pkg -target /
+        echo "CEMU_PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12" >> $GITHUB_ENV
+
     - name: "Setup cmake"
       uses: jwlawson/actions-setup-cmake@v2
       with:
@@ -278,6 +286,7 @@ jobs:
         -DCMAKE_BUILD_TYPE=${{ env.BUILD_MODE }} \
         -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
         -DMACOS_BUNDLE=ON \
+        -DPython3_EXECUTABLE=$CEMU_PYTHON \
         -G Ninja
 
     - name: "Build Cemu"
@@ -290,6 +299,7 @@ jobs:
         mv bin/Cemu_release.app bin/Cemu_app/Cemu.app
         mv bin/Cemu_app/Cemu.app/Contents/MacOS/Cemu_release bin/Cemu_app/Cemu.app/Contents/MacOS/Cemu
         sed -i '' 's/Cemu_release/Cemu/g' bin/Cemu_app/Cemu.app/Contents/Info.plist
+        $CEMU_PYTHON dist/macos/bundle_python.py bin/Cemu_app/Cemu.app --requirements scripts/botw/requirements.txt --arch ${{ matrix.arch }}
         codesign --entitlements ${{github.workspace}}/src/resource/cemu.macos.entitlements --force --deep --preserve-metadata=entitlements,requirements,flags,runtime --sign - --timestamp --options runtime bin/Cemu_app/Cemu.app/Contents/MacOS/Cemu
         ln -s /Applications bin/Cemu_app/Applications
         hdiutil create ./bin/tmp.dmg -ov -volname "Cemu" -fs HFS+ -srcfolder "./bin/Cemu_app"

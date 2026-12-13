@@ -32,6 +32,9 @@
 #include "scripting/Bootstrap.h"
 #include "scripting/PythonConfig.h"
 #include "Cafe/CafeSystem.h"
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 namespace Scripting
@@ -2645,9 +2648,33 @@ bool InitPython()
 	if (!PyStatus_Exception(status))
 		status = PyConfig_SetString(&config, &config.program_name, program.c_str());
 #else
-	PyStatus status = PyConfig_SetBytesString(&config, &config.home, CEMU_PYTHON_HOME);
+	std::string home = CEMU_PYTHON_HOME;
+	std::string program = CEMU_PYTHON_EXECUTABLE;
+#ifdef __APPLE__
+	// The app's own copy of the Python it links (Contents/Resources/python, made by dist/macos/bundle_python.py)
+	// takes precedence over the build machine's install, as the "python" folder does on Windows.
+	{
+		uint32_t size = 0;
+		_NSGetExecutablePath(nullptr, &size);
+		std::string exe(size, '\0');
+		std::error_code error;
+		if (size && _NSGetExecutablePath(exe.data(), &size) == 0)
+		{
+			exe.resize(std::strlen(exe.c_str()));
+			const auto bundled = std::filesystem::path(exe).parent_path().parent_path() / "Resources" / "python";
+			const std::string version = "python" + std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
+			if (std::filesystem::is_regular_file(bundled / "lib" / version / "os.py", error))
+			{
+				home = bundled.string();
+				program = (bundled / "bin" / "python3").string();
+			}
+		}
+	}
+#endif
+	Log("Python home: " + home + "\n");
+	PyStatus status = PyConfig_SetBytesString(&config, &config.home, home.c_str());
 	if (!PyStatus_Exception(status))
-		status = PyConfig_SetBytesString(&config, &config.program_name, CEMU_PYTHON_EXECUTABLE);
+		status = PyConfig_SetBytesString(&config, &config.program_name, program.c_str());
 #endif
 	if (!PyStatus_Exception(status))
 		status = Py_InitializeFromConfig(&config);
