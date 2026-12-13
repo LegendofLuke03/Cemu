@@ -23,9 +23,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="cemu-python-host-") as temporary:
         build = Path(temporary)
         (build / "scripting").mkdir()
+        source = (scripting / "bootstrap.py").read_bytes()         # as CMake writes it (Bootstrap.h.in)
+        data = "\n".join("".join(f"0x{b:02x}," for b in source[i:i + 32]) for i in range(0, len(source), 32))
         (build / "scripting" / "Bootstrap.h").write_text(
-            '#pragma once\ninline constexpr const char* kScriptingBootstrap = R"CEMU_PYTHON(\n' +
-            (scripting / "bootstrap.py").read_text() + '\n)CEMU_PYTHON";\n')
+            (scripting / "Bootstrap.h.in").read_text().replace("@CEMU_SCRIPTING_BOOTSTRAP_BYTES@", data))
         (build / "scripting" / "PythonConfig.h").write_text(
             '#pragma once\n#define CEMU_PYTHON_HOME R"CEMU_PATH(' + sys.base_prefix + ')CEMU_PATH"\n' +
             '#define CEMU_PYTHON_EXECUTABLE R"CEMU_PATH(' + sys.executable + ')CEMU_PATH"\n')

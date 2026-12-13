@@ -1,5 +1,8 @@
 #pragma once
 
-inline constexpr const char* kScriptingBootstrap = R"CEMU_PYTHON(
-@CEMU_SCRIPTING_BOOTSTRAP@
-)CEMU_PYTHON";
+// bootstrap.py as bytes rather than a string literal: MSVC refuses string literals over about 16 KB (C2026).
+// unsigned char: the UTF-8 bytes over 0x7F would be narrowing errors for a signed char (MSVC on x64).
+inline constexpr unsigned char kScriptingBootstrapBytes[] = {
+@CEMU_SCRIPTING_BOOTSTRAP_BYTES@
+0x00};
+inline const char* const kScriptingBootstrap = reinterpret_cast<const char*>(kScriptingBootstrapBytes);

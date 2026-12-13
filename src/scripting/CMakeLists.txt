@@ -28,7 +28,11 @@ if(ENABLE_PYTHON_SCRIPTING)
 		OUTPUT_STRIP_TRAILING_WHITESPACE
 		COMMAND_ERROR_IS_FATAL ANY
 	)
-	file(READ "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap.py" CEMU_SCRIPTING_BOOTSTRAP)
+	# bootstrap.py goes into Bootstrap.h as a byte array (see Bootstrap.h.in), 32 bytes a line
+	file(READ "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap.py" CEMU_SCRIPTING_BOOTSTRAP_BYTES HEX)
+	string(REGEX REPLACE "([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])" "\\1\n"
+		CEMU_SCRIPTING_BOOTSTRAP_BYTES "${CEMU_SCRIPTING_BOOTSTRAP_BYTES}")
+	string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," CEMU_SCRIPTING_BOOTSTRAP_BYTES "${CEMU_SCRIPTING_BOOTSTRAP_BYTES}")
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap.py")
 	configure_file(Bootstrap.h.in "${CMAKE_CURRENT_BINARY_DIR}/Bootstrap.h" @ONLY)
 	configure_file(PythonConfig.h.in "${CMAKE_CURRENT_BINARY_DIR}/PythonConfig.h" @ONLY)

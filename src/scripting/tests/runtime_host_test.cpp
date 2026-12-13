@@ -1001,7 +1001,7 @@ while True:
 		const std::pair<const char*, const char*> bundled[] = {
 			{"tww_inspector.py", "WWHD Inspector"},
 			{"wwhd_actor_viewer.py", "WWHD Actor Viewer"},
-			{"camera_probe.py", "Camera probe"},
+			{"probes/camera_probe.py", "Camera probe"},
 			{"collision_viewer.py", "TWW Collision Viewer"},
 			{"wwhd_menu.py", nullptr},
 		};
