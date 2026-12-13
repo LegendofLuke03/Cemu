@@ -9,6 +9,7 @@ respawn_at() uses PlayerResetPosMgr's override (FUN_02c1e504, state machine at +
 builds Link's matrix from +0x41C (x, y, z) and +0x428 (yaw in degrees), and the following states reload the area
 around him, as after falling into the abyss. Only started when the manager is idle (state 0) and Link is loaded.
 """
+import heapq
 import json
 import math
 import os
@@ -160,8 +161,7 @@ class World:
             rows += [row for row in self.section(name, folder)          # the origin first: cheap
                      if (abs(row[1][0] - x) <= radius and abs(row[1][2] - z) <= radius) or near_xz(row, x, z, radius)]
         if len(rows) > limit:
-            rows.sort(key=lambda row: (row[1][0] - x) ** 2 + (row[1][2] - z) ** 2)
-            del rows[limit:]
+            rows = heapq.nsmallest(limit, rows, key=lambda row: (row[1][0] - x) ** 2 + (row[1][2] - z) ** 2)
         return rows
 
 

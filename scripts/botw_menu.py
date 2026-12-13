@@ -254,6 +254,9 @@ def game_data_status():
         GAME_DATA_STATE[0] = GAME_DATA.state
         if GAME_DATA.state in ("done", "failed"):
             print("botw_menu: " + GAME_DATA.status())
+            MENU.toast("Game data ready: restart botw_menu (Tools > Python scripting) to load it"
+                       if GAME_DATA.state == "done" else GAME_DATA.status()[:100],
+                       theme.OK if GAME_DATA.state == "done" else theme.BAD)
 
 
 @event.on_frameadvance

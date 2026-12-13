@@ -36,6 +36,7 @@ import re
 import os
 import struct
 import sys
+import time
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -282,7 +283,14 @@ def replace(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".part", "wb") as stream:
         stream.write(data)
-    os.replace(path + ".part", path)
+    for attempt in range(40):
+        try:
+            os.replace(path + ".part", path)
+            return
+        except PermissionError:            # Windows: a virus scanner or a reader holds the file open for a moment
+            if attempt == 39:
+                raise
+            time.sleep(0.05)
 
 
 class Stopped(Exception):

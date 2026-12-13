@@ -1030,6 +1030,7 @@ class MapPage(Grid):
         self.game_state = None                 # botw.state.GameState: objects of the current unit outside MainField
         self.centre, self.scale, self.armed, self.points, self.near = None, 0.25, None, [], None   # scale: px / unit
         self.palette, self.tint = 0, 0
+        self._placed = None                    # (view, x, z, points): placed() of the last view
 
     def opened(self):
         position = game.player_position()
@@ -1059,14 +1060,31 @@ class MapPage(Grid):
             points.append(("Ground", "Last valid ground", grounds.link,
                            {"yaw": grounds.link_yaw} if grounds.link_yaw is not None else None))
         points += [("Horse", label, position, None) for label, position in worldmod.horse_positions()]
+        points += self.placed()
+        layer = self.LAYERS.get(self.tabs[self.tab])
+        return [p for p in points if layer is None or p[0] in layer]
+
+    MOVE_PX = 24.0                             # how far the centre moves on screen before placed() looks again
+
+    def placed(self):
+        """The map markers and decoded objects around the map centre. Finding the objects looks at every placement of
+        the sections around the centre (up to ~14,000) and they only change with the view, so the last result is
+        kept until the centre moves MOVE_PX on screen or the zoom, tab or map changes."""
+        from . import world as worldmod
         x, z = self.centre
+        state = self.game_state
+        unit = state.unit if state is not None else None
+        scene = state.scene if state is not None else "MainField"
+        objects = self.tabs[self.tab] in ("All", "Objects")
+        view = (self.scale, objects, scene, unit)
+        kept = self._placed
+        if kept is not None and kept[0] == view and abs(kept[1] - x) * self.scale < self.MOVE_PX \
+                and abs(kept[2] - z) * self.scale < self.MOVE_PX:
+            return kept[3]
         radius = 640 / self.scale
-        points += [(kind, name, position, row) for kind, name, position, row in self.world.markers
-                   if abs(position[0] - x) <= radius and abs(position[2] - z) <= radius]
-        if self.tabs[self.tab] in ("All", "Objects"):
-            state = self.game_state
-            unit = state.unit if state is not None else None
-            scene = state.scene if state is not None else "MainField"
+        points = [(kind, name, position, row) for kind, name, position, row in self.world.markers
+                  if abs(position[0] - x) <= radius and abs(position[2] - z) <= radius]
+        if objects:
             if scene in worldmod.FIELDS:                 # MainField / AocField: the sections around the map centre
                 rows = self.world.section_rows_near(x, z, radius, 400, scene)
             else:                                        # a shrine, a Divine Beast: the whole current map unit
@@ -1074,8 +1092,8 @@ class MapPage(Grid):
             points += [("Object", row[0], tuple(row[1]), {"rotation": row[2], "scale": row[3], "hash": row[4],
                                                           "links": row[5]})
                        for row in rows]
-        layer = self.LAYERS.get(self.tabs[self.tab])
-        return [p for p in points if layer is None or p[0] in layer]
+        self._placed = (view, x, z, points)
+        return points
 
     def screen(self, position):
         x0, y0, x1, y1 = LEFT + 8, TOP + 8, SPLIT - 16, BOTTOM - 8
