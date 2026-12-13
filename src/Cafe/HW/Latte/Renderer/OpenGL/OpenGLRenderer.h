@@ -42,9 +42,12 @@ public:
 	void ImguiEnd() override;
 	ImTextureID GenerateTexture(const std::vector<uint8>& data, const Vector2i& size) override;
 	void DeleteTexture(ImTextureID id) override;
+	ImTextureID CreateRGBATexture(const uint8* texels, const Vector2i& size) override;
+	void ReleaseRGBATexture(ImTextureID id) override;
 	void DeleteFontTextures() override;
 
 	void Initialize() override;
+	void Shutdown() override;
 	bool IsPadWindowActive() override;
 
 	void Flush(bool waitIdle = false) override;

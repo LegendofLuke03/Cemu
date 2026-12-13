@@ -17,6 +17,7 @@
 #include "Cafe/HW/Latte/Core/LatteShader.h"
 #include "Cafe/HW/Latte/Core/LatteIndices.h"
 #include "Cafe/HW/Latte/Core/LatteBufferCache.h"
+#include "Cafe/HW/Latte/Core/LatteOverlay.h"
 #include "CafeSystem.h"
 #include "Cemu/Logging/CemuLogging.h"
 #include "Cafe/HW/Latte/Core/FetchShader.h"
@@ -333,6 +334,7 @@ void MetalRenderer::Initialize()
 
 void MetalRenderer::Shutdown()
 {
+    LatteOverlay_releaseScriptImages();
     // TODO: should shutdown both layers
     ImGui_ImplMetal_Shutdown();
     CommitCommandBuffer();
@@ -560,6 +562,9 @@ bool MetalRenderer::ImguiBegin(bool mainWindow)
     if (!io.Fonts->IsBuilt())
         ImGui_ImplMetal_CreateFontsTexture(m_device);
 
+	if (mainWindow)
+		LatteOverlay_prepareScriptImages();
+
 	auto& layer = GetLayer(mainWindow);
 
 	// Render pass descriptor
@@ -637,6 +642,33 @@ void MetalRenderer::DeleteTexture(ImTextureID id)
     EnsureImGuiBackend();
 
     ((MTL::Texture*)id)->release();
+}
+
+ImTextureID MetalRenderer::CreateRGBATexture(const uint8* texels, const Vector2i& size)
+{
+    NS_STACK_SCOPED MTL::TextureDescriptor* desc = MTL::TextureDescriptor::alloc()->init();
+    desc->setTextureType(MTL::TextureType2D);
+    // Not an sRGB format. Vertex colors aren't decoded either, and drawing has to match them even when the drawable is sRGB
+    desc->setPixelFormat(MTL::PixelFormatRGBA8Unorm);
+    desc->setWidth(size.x);
+    desc->setHeight(size.y);
+    desc->setStorageMode(m_isAppleGPU ? MTL::StorageModeShared : MTL::StorageModeManaged);
+    desc->setUsage(MTL::TextureUsageShaderRead);
+
+    MTL::Texture* texture = m_device->newTexture(desc);
+    if (!texture)
+        return nullptr;
+    texture->replaceRegion(MTL::Region(0, 0, size.x, size.y), 0, 0, texels, size.x * 4, 0);
+
+    return (ImTextureID)texture;
+}
+
+void MetalRenderer::ReleaseRGBATexture(ImTextureID id)
+{
+    // Our command buffers are created with MTL::CommandQueue::commandBuffer() and retain every texture that is bound in them until they have completed,
+    // so this only drops our own reference
+    if (id)
+        ((MTL::Texture*)id)->release();
 }
 
 void MetalRenderer::DeleteFontTextures()
@@ -1137,37 +1169,18 @@ void MetalRenderer::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
     LatteDecompilerShader* pixelShader = LatteSHRC_GetActivePixelShader();
     const auto fetchShader = LatteSHRC_GetActiveFetchShader();
 
-    /*
-    bool neverSkipAccurateBarrier = false;
-
-    // "Accurate barriers" is usually enabled globally but since the CPU cost is substantial we allow users to disable it (debug -> 'Accurate barriers' option)
-	// We always force accurate barriers for known problematic shaders
-	if (pixelShader)
-	{
-		if (pixelShader->baseHash == 0x6f6f6e7b9aae57af && pixelShader->auxHash == 0x00078787f9249249) // BotW lava
-			neverSkipAccurateBarrier = true;
-		if (pixelShader->baseHash == 0x4c0bd596e3aef4a6 && pixelShader->auxHash == 0x003c3c3fc9269249) // BotW foam layer for water on the bottom of waterfalls
-			neverSkipAccurateBarrier = true;
-	}
-
-	// Check if we need to end the render pass
-	if (!m_state.m_isFirstDrawInRenderPass && (GetConfig().vk_accurate_barriers || neverSkipAccurateBarrier))
-	{
-    	// Fragment shader is most likely to require a render pass flush, so check for it first
-    	bool endRenderPass = CheckIfRenderPassNeedsFlush(pixelShader);
-    	if (!endRenderPass)
-    	    endRenderPass = CheckIfRenderPassNeedsFlush(vertexShader);
-    	if (!endRenderPass && geometryShader)
-    	    endRenderPass = CheckIfRenderPassNeedsFlush(geometryShader);
-
-    	if (endRenderPass)
-        {
-    	    EndEncoding();
-            // TODO: only log in debug?
-            cemuLog_logOnce(LogType::Force, "Ending render pass due to render target self-dependency\n");
-        }
-	}
-	*/
+    // Without framebuffer fetch, a texture that is attached to the current render pass would be sampled with the contents from before the pass.
+    // Metal barriers don't help here on Apple GPUs, so the pass has to be restarted to make previous draws visible
+    if (!m_supportsFramebufferFetch && m_encoderType == MetalEncoderType::Render && !m_state.m_isFirstDrawInRenderPass)
+    {
+        bool endRenderPass = pixelShader && CheckIfRenderPassNeedsFlush(pixelShader);
+        if (!endRenderPass)
+            endRenderPass = vertexShader && CheckIfRenderPassNeedsFlush(vertexShader);
+        if (!endRenderPass)
+            endRenderPass = geometryShader && CheckIfRenderPassNeedsFlush(geometryShader);
+        if (endRenderPass)
+            EndEncoding();
+    }
 
     // Primitive type
     const LattePrimitiveMode primitiveMode = LatteGPUState.contextNew.VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE();
@@ -1836,6 +1849,11 @@ MTL::RenderCommandEncoder* MetalRenderer::GetRenderCommandEncoder(bool forceRecr
     // Update state
     m_state.m_lastUsedFBO = m_state.m_activeFBO;
     m_state.m_isFirstDrawInRenderPass = true;
+    for (uint8 i = 0; i < LATTE_NUM_COLOR_TARGET; i++)
+    {
+        auto colorTarget = m_state.m_activeFBO.m_fbo->colorBuffer[i].texture;
+        m_state.m_renderPassColorTextures[i] = colorTarget ? colorTarget->baseTexture : nullptr;
+    }
 
     ResetEncoderState();
 
@@ -1977,57 +1995,40 @@ bool MetalRenderer::AcquireDrawable(bool mainWindow)
     return layer.AcquireDrawable();
 }
 
-/*
-bool MetalRenderer::CheckIfRenderPassNeedsFlush(LatteDecompilerShader* shader)
+// Returns true if the shader samples a texture which is a color attachment of the current render pass
+bool MetalRenderer::CheckIfRenderPassNeedsFlush(const LatteDecompilerShader* shader) const
 {
-    sint32 textureCount = shader->resourceMapping.getTextureCount();
-	for (int i = 0; i < textureCount; ++i)
-	{
-		const auto relative_textureUnit = shader->resourceMapping.getTextureUnitFromBindingPoint(i);
-		auto hostTextureUnit = relative_textureUnit;
-		auto textureDim = shader->textureUnitDim[relative_textureUnit];
+    sint32 textureUnitBase;
+    switch (shader->shaderType)
+    {
+    case LatteConst::ShaderType::Vertex:
+        textureUnitBase = LATTE_CEMU_VS_TEX_UNIT_BASE;
+        break;
+    case LatteConst::ShaderType::Pixel:
+        textureUnitBase = LATTE_CEMU_PS_TEX_UNIT_BASE;
+        break;
+    case LatteConst::ShaderType::Geometry:
+        textureUnitBase = LATTE_CEMU_GS_TEX_UNIT_BASE;
+        break;
+    default:
+        UNREACHABLE;
+    }
 
-		// Texture is accessed as a framebuffer fetch, therefore there is no need to flush it
-		if (shader->textureRenderTargetIndex[relative_textureUnit] != 255)
-		    continue;
-
-		auto texUnitRegIndex = hostTextureUnit * 7;
-		switch (shader->shaderType)
-		{
-		case LatteConst::ShaderType::Vertex:
-			hostTextureUnit += LATTE_CEMU_VS_TEX_UNIT_BASE;
-			texUnitRegIndex += Latte::REGADDR::SQ_TEX_RESOURCE_WORD0_N_VS;
-			break;
-		case LatteConst::ShaderType::Pixel:
-			hostTextureUnit += LATTE_CEMU_PS_TEX_UNIT_BASE;
-			texUnitRegIndex += Latte::REGADDR::SQ_TEX_RESOURCE_WORD0_N_PS;
-			break;
-		case LatteConst::ShaderType::Geometry:
-			hostTextureUnit += LATTE_CEMU_GS_TEX_UNIT_BASE;
-			texUnitRegIndex += Latte::REGADDR::SQ_TEX_RESOURCE_WORD0_N_GS;
-			break;
-		default:
-			UNREACHABLE;
-		}
-
-		auto textureView = m_state.m_textures[hostTextureUnit];
-		if (!textureView)
+    for (sint32 i = 0; i < shader->textureUnitListCount; i++)
+    {
+        const auto* textureView = m_state.m_textures[textureUnitBase + shader->textureUnitList[i]];
+        if (!textureView)
             continue;
 
-		LatteTexture* baseTexture = textureView->baseTexture;
+        for (const auto* colorTexture : m_state.m_renderPassColorTextures)
+        {
+            if (colorTexture == textureView->baseTexture)
+                return true;
+        }
+    }
 
-	    // If the texture is also used in the current render pass, we need to end the render pass to "flush" the texture
-		for (uint8 i = 0; i < LATTE_NUM_COLOR_TARGET; i++)
-		{
-		    auto colorTarget = m_state.m_activeFBO.m_fbo->colorBuffer[i].texture;
-			if (colorTarget && colorTarget->baseTexture == baseTexture)
-			    return true;
-		}
-	}
-
-	return false;
+    return false;
 }
-*/
 
 void MetalRenderer::BindStageResources(MTL::RenderCommandEncoder* renderCommandEncoder, LatteDecompilerShader* shader, bool usesGeometryShader)
 {

@@ -9,6 +9,8 @@
 #include "audio/IAudioInputAPI.h"
 #include "config/ActiveSettings.h"
 #include "config/LaunchSettings.h"
+#include "scripting/GuestMemory.h"
+#include "scripting/Scripting.h"
 #include "Cafe/TitleList/GameInfo.h"
 #include "Cafe/GraphicPack/GraphicPack2.h"
 #include "util/helpers/SystemException.h"
@@ -655,6 +657,7 @@ namespace CafeSystem
         // if a title is running, shut it down
         if (sSystemRunning)
             ShutdownTitle();
+        Scripting::Shutdown();
         // shutdown persistent subsystems (deprecated manual shutdown)
 		iosu::odm::Shutdown();
 		iosu::act::Stop();
@@ -829,6 +832,7 @@ namespace CafeSystem
 
     void DestroyMemorySpace()
     {
+        GuestMemory::SetTitleActive(false);
         memory_unmapForCurrentTitle();
     }
 
@@ -908,6 +912,8 @@ namespace CafeSystem
 		for(auto& module : s_iosuModules)
 			module->TitleStart();
 		cemu_initForGame();
+		GuestMemory::SetTitleActive(true);
+		debugger_registerScriptCodeHooks();
 		// enter scheduler
 		if ((ActiveSettings::GetCPUMode() == CPUMode::MulticoreRecompiler || LaunchSettings::ForceMultiCoreInterpreter()) && !LaunchSettings::ForceInterpreter())
 			coreinit::OSSchedulerBegin(3);
@@ -1066,7 +1072,10 @@ namespace CafeSystem
 	{
 		if(!sSystemRunning)
 			return;
+		Scripting::RequestStopAll();
 		coreinit::OSSchedulerEnd();
+		Scripting::Shutdown();
+		GuestMemory::SetTitleActive(false);
 		Latte_Stop();
 		coreinit::IPCCloseAllHandles();
 		// reset Cafe OS userspace modules

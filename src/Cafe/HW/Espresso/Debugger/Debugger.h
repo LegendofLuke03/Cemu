@@ -8,6 +8,7 @@
 #define DEBUGGER_BP_T_MEMORY_READ	2 // memory breakpoint
 #define DEBUGGER_BP_T_MEMORY_WRITE	3 // memory breakpoint
 #define DEBUGGER_BP_T_LOGGING		4 // logging breakpoint, prints the breakpoint comment and stack trace whenever hit
+#define DEBUGGER_BP_T_SCRIPT		5 // Python script code hook: snapshots memory and continues (ScriptCodeHooks.cpp)
 
 #define DEBUGGER_BP_T_GDBSTUB		1 // breakpoint created by GDBStub
 #define DEBUGGER_BP_T_DEBUGGER		2 // breakpoint created by Cemu's debugger
@@ -116,7 +117,8 @@ struct DebuggerBreakpoint
 
 	bool isExecuteBP() const
 	{
-		return bpType == DEBUGGER_BP_T_NORMAL || bpType == DEBUGGER_BP_T_LOGGING || bpType == DEBUGGER_BP_T_ONE_SHOT;
+		return bpType == DEBUGGER_BP_T_NORMAL || bpType == DEBUGGER_BP_T_LOGGING || bpType == DEBUGGER_BP_T_ONE_SHOT ||
+			bpType == DEBUGGER_BP_T_SCRIPT;
 	}
 
 	bool isMemBP() const
@@ -160,6 +162,9 @@ void debugger_toggleBreakpoint(uint32 address, bool state, DebuggerBreakpoint* b
 void debugger_deleteBreakpoint(BreakpointId bpId);
 std::vector<DebuggerBreakpoint*>& debugger_lockBreakpoints();
 DebuggerBreakpoint* debugger_getFirstBP(uint32 address);
+DebuggerBreakpoint* debugger_getFirstBP(uint32 address, uint8 bpType);
+uint32 debugger_getAddressOriginalOpcode(uint32 address);
+void debugger_registerScriptCodeHooks(); // ScriptCodeHooks.cpp: Python code hooks backend
 DebuggerBreakpoint* debugger_getBreakpointById(BreakpointId bpId);
 void debugger_unlockBreakpoints();
 

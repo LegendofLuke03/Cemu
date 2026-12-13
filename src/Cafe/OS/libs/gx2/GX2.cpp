@@ -5,6 +5,7 @@
 #include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "input/InputManager.h"
+#include "scripting/Scripting.h"
 
 #include "GX2_Command.h"
 #include "GX2_State.h"
@@ -46,6 +47,7 @@ uint64 lastSwapTime = 0;
 void gx2Export_GX2SwapScanBuffers(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SwapScanBuffers()");
+	Scripting::OnFrame();
 
 	bool isPokken = false;
 

@@ -1,0 +1,5 @@
+#pragma once
+
+inline constexpr const char* kScriptingBootstrap = R"CEMU_PYTHON(
+@CEMU_SCRIPTING_BOOTSTRAP@
+)CEMU_PYTHON";

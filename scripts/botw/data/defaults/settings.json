@@ -1,0 +1,144 @@
+{
+ "menu": {
+  "size": 12.0,
+  "rows": 12,
+  "width": 580.0,
+  "value_column": 260.0,
+  "block_game": true,
+  "pins_while_open": false,
+  "pin_width": 570.0,
+  "pin_rows": 24,
+  "origin": [
+   0.0,
+   0.0
+  ],
+  "pin_origin": null
+ },
+ "input_display": {
+  "enabled": true,
+  "origin": [
+   1128.0,
+   587.5
+  ],
+  "scale": 1.0
+ },
+ "view": {
+  "collision": false,
+  "collision_other": true,
+  "collision_filled": false,
+  "colliders": false,
+  "origins": false,
+  "labels": true,
+  "areas": false,
+  "inspect": true,
+  "radius": 1000000.0,
+  "fovy_degrees": 50.0,
+  "auto_fovy": true,
+  "opacity": 0.6,
+  "behind_terrain": true,
+  "respawn": false,
+  "save_point": true,
+  "horses": false,
+  "shrine_radius": false,
+  "unload_radius": false,
+  "trigger_contact": true,
+  "soul": false,
+  "load_mode": "radius",
+  "loaded_check": false,
+  "live_actors": true,
+  "live_colliders": false,
+  "live_labels": true,
+  "elevator_unload": false,
+  "fast_labels": true,
+  "ground_link": true,
+  "ground_horse": false,
+  "ground_triangle": false,
+  "type_bounds": true,
+  "loaded_only": false,
+  "object_panel": true,
+  "live_panel": true
+ },
+ "origin_types": {
+  "enemy": true,
+  "animal": true,
+  "npc": true,
+  "korok": true,
+  "treasure": true,
+  "item": true,
+  "shrine": true,
+  "airwall": true,
+  "area": true,
+  "tag": true,
+  "object": true,
+  "other": true
+ },
+ "event_panel": {
+  "enabled": true,
+  "origin": [
+   0.0,
+   582.5
+  ]
+ },
+ "combos": {
+  "menu": [
+   "L",
+   "R",
+   "StickL"
+  ],
+  "move_link": [
+   "Down",
+   "L",
+   "R",
+   "X"
+  ],
+  "freecam": [
+   "Down",
+   "L",
+   "R",
+   "B"
+  ],
+  "isolate": [
+   "Down",
+   "L",
+   "R",
+   "ZR"
+  ],
+  "focus": [
+   "Down",
+   "L",
+   "R",
+   "ZL"
+  ],
+  "despawn": [
+   "Down",
+   "L",
+   "R",
+   "Minus"
+  ],
+  "spawn": [
+   "Down",
+   "L",
+   "R",
+   "Plus"
+  ],
+  "despawn_freecam": [
+   "L",
+   "R",
+   "Minus"
+  ],
+  "spawn_freecam": [
+   "L",
+   "R",
+   "Plus"
+  ]
+ },
+ "flag_feed": {
+  "enabled": true,
+  "origin": [
+   250.0,
+   0.0
+  ],
+  "seconds": 2.0,
+  "rows": 6
+ }
+}

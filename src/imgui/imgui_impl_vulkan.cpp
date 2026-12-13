@@ -1469,6 +1469,42 @@ ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, cons
     }
 }
 
+ImTextureID ImGui_ImplVulkan_CreateTextureBinding(VkSampler sampler, VkImageView image_view, VkImageLayout image_layout, VkDescriptorSet* out_descriptor_set)
+{
+    ImGui_ImplVulkan_InitInfo* v = &g_VulkanInitInfo;
+
+    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+    VkDescriptorSetAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc_info.descriptorPool = v->DescriptorPool;
+    alloc_info.descriptorSetCount = 1;
+    alloc_info.pSetLayouts = &g_DescriptorSetLayout;
+    if (vkAllocateDescriptorSets(v->Device, &alloc_info, &descriptor_set) != VK_SUCCESS)
+        return (ImTextureID)nullptr;
+
+    VkDescriptorImageInfo desc_image = {};
+    desc_image.sampler = sampler;
+    desc_image.imageView = image_view;
+    desc_image.imageLayout = image_layout;
+    VkWriteDescriptorSet write_desc = {};
+    write_desc.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write_desc.dstSet = descriptor_set;
+    write_desc.descriptorCount = 1;
+    write_desc.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write_desc.pImageInfo = &desc_image;
+    vkUpdateDescriptorSets(v->Device, 1, &write_desc, 0, NULL);
+
+    auto* texture = new ImGuiTexture();
+    texture->descriptor_set = descriptor_set;
+    *out_descriptor_set = descriptor_set;
+    return (ImTextureID)texture;
+}
+
+void ImGui_ImplVulkan_DestroyTextureBinding(ImTextureID id)
+{
+    delete (ImGuiTexture*)id;
+}
+
 void ImGui_ImplVulkan_DeleteTexture(ImTextureID id)
 {
     auto textureInfo = (ImGuiTexture*)id;

@@ -46,6 +46,7 @@ add_library(CemuCafe
   HW/Espresso/Debugger/GDBStub.cpp
   HW/Espresso/Debugger/GDBBreakpoints.cpp
   HW/Espresso/Debugger/GDBBreakpoints.h
+  HW/Espresso/Debugger/ScriptCodeHooks.cpp
   HW/Espresso/EspressoISA.h
   HW/Espresso/Interpreter/PPCInterpreterALU.hpp
   HW/Espresso/Interpreter/PPCInterpreterFPU.cpp
@@ -646,6 +647,7 @@ endif()
 
 target_link_libraries(CemuCafe PRIVATE
 	CemuCommon
+  CemuScripting
   CemuGui
   ZArchive::zarchive
   imguiImpl

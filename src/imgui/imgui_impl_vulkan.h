@@ -62,6 +62,10 @@ IMGUI_IMPL_API void     ImGui_ImplVulkan_SetMinImageCount(uint32_t min_image_cou
 IMGUI_IMPL_API ImTextureID    ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image_view, VkImageLayout image_layout);
 IMGUI_IMPL_API ImTextureID ImGui_ImplVulkan_GenerateTexture(VkCommandBuffer commandBuffer, const std::vector<uint8>& data, const Vector2i& size);
 IMGUI_IMPL_API void ImGui_ImplVulkan_DeleteTexture(ImTextureID id);
+// Texture id for an image which the caller owns. The caller also owns the descriptor set (allocated from InitInfo::DescriptorPool): it has to stay alive until
+// the GPU is done with it, while the id itself is only needed until the last RenderDrawData() which uses it. Returns nullptr if there are no descriptor sets left.
+IMGUI_IMPL_API ImTextureID ImGui_ImplVulkan_CreateTextureBinding(VkSampler sampler, VkImageView image_view, VkImageLayout image_layout, VkDescriptorSet* out_descriptor_set);
+IMGUI_IMPL_API void ImGui_ImplVulkan_DestroyTextureBinding(ImTextureID id);
 
 
 //-------------------------------------------------------------------------

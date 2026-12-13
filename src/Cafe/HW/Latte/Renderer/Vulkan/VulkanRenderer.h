@@ -265,6 +265,9 @@ public:
 	FSpinlock m_spinlockDestructionQueue;
 	std::vector<VKRDestructibleObject*> m_destructionQueue;
 
+	// textures created by CreateRGBATexture which have not been released yet
+	std::unordered_map<ImTextureID, class VKRObjectRGBATexture*> m_rgbaTextures;
+
 	void PipelineCacheSaveThread(size_t cache_size);
 
 	void ClearColorbuffer(bool padView) override;
@@ -528,6 +531,8 @@ private:
 	void ImguiEnd() override;
 	ImTextureID GenerateTexture(const std::vector<uint8>& data, const Vector2i& size) override;
 	void DeleteTexture(ImTextureID id) override;
+	ImTextureID CreateRGBATexture(const uint8* texels, const Vector2i& size) override;
+	void ReleaseRGBATexture(ImTextureID id) override;
 	void DeleteFontTextures() override;
 	bool BeginFrame(bool mainWindow) override;
 

@@ -7,6 +7,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
 #include "input/InputManager.h"
 #include "WindowSystem.h"
+#include "scripting/Scripting.h"
 
 #ifdef PUBLIC_RELASE
 #define vpadbreak() 
@@ -217,6 +218,22 @@ namespace vpad
 
 	sint32 VPADRead(sint32 channel, VPADStatus* status, uint32 length, sint32be* error) 
 	{
+		auto applyScriptInput = [&] {
+			Scripting::ControllerState state{
+				status->hold, status->trig, status->release,
+				status->leftStick.x, status->leftStick.y,
+				status->rightStick.x, status->rightStick.y};
+			if (Scripting::ApplyControllerState(static_cast<unsigned>(channel), state))
+			{
+				status->hold = state.buttons;
+				status->trig = state.pressed;
+				status->release = state.released;
+				status->leftStick.x = state.left_x;
+				status->leftStick.y = state.left_y;
+				status->rightStick.x = state.right_x;
+				status->rightStick.y = state.right_y;
+			}
+		};
 		//printf("VPADRead(%d,0x%08X,%d,0x%08x)\n", hCPU->gpr[3], hCPU->gpr[4], hCPU->gpr[5], hCPU->gpr[6]);
 		/*ppcDefineParamU32(channel, 0);
 		ppcDefineParamStructPtr(status, VPADStatus_t, 1);
@@ -250,6 +267,7 @@ namespace vpad
 			}
 			if (error)
 				*error = VPAD_READ_ERR_NONE;
+			applyScriptInput();
 			return 1;
 		}
 
@@ -284,6 +302,7 @@ namespace vpad
 				}
 			}
 			controller->VPADRead(*status, vpad::g_vpad.controller_data[channel].btn_repeat);
+			applyScriptInput();
 			if (error)
 				*error = VPAD_READ_ERR_NONE;
 			return 1;

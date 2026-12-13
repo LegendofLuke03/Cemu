@@ -1905,6 +1905,7 @@ void VulkanRenderer::Initialize()
 
 void VulkanRenderer::Shutdown()
 {
+	LatteOverlay_releaseScriptImages();
 	SubmitCommandBuffer();
 	WaitDeviceIdle();
 	// stop compilation threads
@@ -2097,6 +2098,8 @@ bool VulkanRenderer::ImguiBegin(bool mainWindow)
 	m_state.currentPipeline = VK_NULL_HANDLE;
 
 	ImGui_ImplVulkan_CreateFontsTexture(m_state.currentCommandBuffer);
+	if (mainWindow)
+		LatteOverlay_prepareScriptImages(); // records texture uploads and thus must come before ImGui_ImplVulkan_NewFrame, which begins the render pass
 	ImGui_ImplVulkan_NewFrame(m_state.currentCommandBuffer, chainInfo.m_swapchainFramebuffers[chainInfo.swapchainImageIndex], chainInfo.getExtent());
 	ImGui_UpdateWindowInformation(mainWindow);
 	ImGui::NewFrame();
@@ -2139,6 +2142,157 @@ void VulkanRenderer::DeleteTexture(ImTextureID id)
 {
 	WaitDeviceIdle();
 	ImGui_ImplVulkan_DeleteTexture(id);
+}
+
+// RGBA texture for imgui and everything that is needed to bind it. Destroyed by the destruction queue when no command buffer uses it anymore
+class VKRObjectRGBATexture : public VKRDestructibleObject
+{
+public:
+	~VKRObjectRGBATexture() override
+	{
+		auto vkr = VulkanRenderer::GetInstance();
+		const VkDevice device = vkr->GetLogicalDevice();
+		if (m_descriptorSet != VK_NULL_HANDLE)
+		{
+			vkFreeDescriptorSets(device, vkr->GetDescriptorPool(), 1, &m_descriptorSet);
+			performanceMonitor.vk.numDescriptorSets.decrement();
+		}
+		if (m_view != VK_NULL_HANDLE)
+		{
+			vkDestroyImageView(device, m_view, nullptr);
+			performanceMonitor.vk.numImageViews.decrement();
+		}
+		if (m_image != VK_NULL_HANDLE)
+		{
+			vkDestroyImage(device, m_image, nullptr);
+			performanceMonitor.vk.numImages.decrement();
+		}
+		if (m_allocation)
+			vkr->GetMemoryManager()->imageMemoryFree(m_allocation);
+	}
+
+	VkImage m_image{ VK_NULL_HANDLE };
+	VkImageMemAllocation* m_allocation{};
+	VkImageView m_view{ VK_NULL_HANDLE };
+	VkDescriptorSet m_descriptorSet{ VK_NULL_HANDLE };
+};
+
+ImTextureID VulkanRenderer::CreateRGBATexture(const uint8* texels, const Vector2i& size)
+{
+	draw_endRenderPass();
+
+	auto textureObj = std::make_unique<VKRObjectRGBATexture>();
+	VkImageCreateInfo imageInfo{};
+	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+	imageInfo.imageType = VK_IMAGE_TYPE_2D;
+	imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM; // not sRGB since vertex colors aren't decoded either and both have to look the same
+	imageInfo.extent = {(uint32)size.x, (uint32)size.y, 1};
+	imageInfo.mipLevels = 1;
+	imageInfo.arrayLayers = 1;
+	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+	imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+	imageInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	if (vkCreateImage(m_logicalDevice, &imageInfo, nullptr, &textureObj->m_image) != VK_SUCCESS)
+	{
+		textureObj->m_image = VK_NULL_HANDLE;
+		return nullptr;
+	}
+	performanceMonitor.vk.numImages.increment();
+	try
+	{
+		textureObj->m_allocation = memoryManager->imageMemoryAllocate(textureObj->m_image);
+	}
+	catch (const std::exception& ex)
+	{
+		cemuLog_log(LogType::Force, "can't allocate memory for imgui texture: {}", ex.what());
+		return nullptr;
+	}
+
+	VkImageSubresourceRange subresourceRange{};
+	subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	subresourceRange.levelCount = 1;
+	subresourceRange.layerCount = 1;
+
+	VkImageViewCreateInfo viewInfo{};
+	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	viewInfo.image = textureObj->m_image;
+	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	viewInfo.format = imageInfo.format;
+	viewInfo.subresourceRange = subresourceRange;
+	if (vkCreateImageView(m_logicalDevice, &viewInfo, nullptr, &textureObj->m_view) != VK_SUCCESS)
+	{
+		textureObj->m_view = VK_NULL_HANDLE;
+		return nullptr;
+	}
+	performanceMonitor.vk.numImageViews.increment();
+
+	VkSamplerCreateInfo samplerInfo{};
+	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	samplerInfo.magFilter = VK_FILTER_LINEAR;
+	samplerInfo.minFilter = VK_FILTER_LINEAR;
+	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	auto* samplerObj = VKRObjectSampler::GetOrCreateSampler(&samplerInfo);
+	textureObj->addRef(samplerObj);
+
+	const ImTextureID id = ImGui_ImplVulkan_CreateTextureBinding(samplerObj->GetSampler(), textureObj->m_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &textureObj->m_descriptorSet);
+	if (!id)
+		return nullptr;
+	performanceMonitor.vk.numDescriptorSets.increment();
+
+	// upload
+	VkMemoryRequirements memRequirements;
+	vkGetImageMemoryRequirements(m_logicalDevice, textureObj->m_image, &memRequirements);
+	const uint32 uploadSize = (uint32)size.x * (uint32)size.y * 4;
+	auto& stagingAllocator = memoryManager->getStagingAllocator();
+	auto uploadResv = stagingAllocator.AllocateBufferMemory(uploadSize, (uint32)memRequirements.alignment);
+	memcpy(uploadResv.memPtr, texels, uploadSize);
+	stagingAllocator.FlushReservation(uploadResv);
+
+	VkImageMemoryBarrier barrier{};
+	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+	barrier.srcAccessMask = 0;
+	barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	barrier.image = textureObj->m_image;
+	barrier.subresourceRange = subresourceRange;
+	vkCmdPipelineBarrier(m_state.currentCommandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+	VkBufferImageCopy region{};
+	region.bufferOffset = uploadResv.bufferOffset;
+	region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	region.imageSubresource.layerCount = 1;
+	region.imageExtent = imageInfo.extent;
+	vkCmdCopyBufferToImage(m_state.currentCommandBuffer, uploadResv.vkBuffer, textureObj->m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	vkCmdPipelineBarrier(m_state.currentCommandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+	m_rgbaTextures.emplace(id, textureObj.release());
+	return id;
+}
+
+void VulkanRenderer::ReleaseRGBATexture(ImTextureID id)
+{
+	const auto it = m_rgbaTextures.find(id);
+	if (it == m_rgbaTextures.end())
+		return;
+	// the last draw which used the texture is in the current command buffer at the latest
+	VKRObjectRGBATexture* textureObj = it->second;
+	m_rgbaTextures.erase(it);
+	textureObj->flagForCurrentCommandBuffer();
+	ReleaseDestructibleObject(textureObj);
+	ImGui_ImplVulkan_DestroyTextureBinding(id);
 }
 
 void VulkanRenderer::DeleteFontTextures()

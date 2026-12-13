@@ -1,0 +1,6 @@
+file(MAKE_DIRECTORY "${DESTINATION}")
+file(COPY "${SOURCE}/" DESTINATION "${DESTINATION}"
+    PATTERN "__pycache__" EXCLUDE
+    PATTERN "*.pyc" EXCLUDE
+    PATTERN "tests" EXCLUDE
+)

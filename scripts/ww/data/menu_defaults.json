@@ -1,0 +1,100 @@
+{
+ "menu": {
+  "size": 16.0,
+  "rows": 16,
+  "width": 600.0,
+  "value_column": 400.0,
+  "origin": [
+   12.0,
+   12.0
+  ],
+  "block_game": true,
+  "pins_while_open": true,
+  "pin_width": 300.0,
+  "pin_rows": 32,
+  "pin_origin": null
+ },
+ "pins": [
+  [
+   "Player",
+   "Link"
+  ]
+ ],
+ "view": {
+  "collision": false,
+  "movebg": true,
+  "filled": false,
+  "wireframe": true,
+  "fill_opacity": 0.45,
+  "wire_opacity": 0.8,
+  "radius": 0.0,
+  "max_triangles": 20000,
+  "colliders": false,
+  "attack": true,
+  "target": true,
+  "push": true,
+  "collider_fill": true,
+  "freecam": false,
+  "freecam_speed": 40.0,
+  "freecam_link_control": false,
+  "hide_game": false,
+  "flip_y": false,
+  "culling": false,
+  "cull_visible": true,
+  "cull_hidden": true,
+  "cull_names": false,
+  "cull_fill": true,
+  "cull_fill_opacity": 0.1,
+  "freecam_game_cull": true,
+  "attack_info": true,
+  "attack_names": true,
+  "target_info": false,
+  "target_names": true,
+  "push_names": true,
+  "triggers": false,
+  "trigger_load": true,
+  "trigger_load_floors": true,
+  "trigger_event": true,
+  "trigger_switch": false,
+  "trigger_other": false,
+  "trigger_fill": true,
+  "trigger_opacity": 0.1,
+  "trigger_on_top": true,
+  "trigger_names": true,
+  "render_through": true
+ },
+ "move": {
+  "speed": 15.0,
+  "turn": 1024
+ },
+ "watcher": {
+  "enabled": true,
+  "show_cleared": true,
+  "watch_actors": true
+ },
+ "actor_watcher": {
+  "enabled": true,
+  "show_deleted": false,
+  "burst": 25
+ },
+ "input_display": {
+  "enabled": true,
+  "origin": [
+   1126.0,
+   400.0
+  ],
+  "scale": 1.0
+ },
+ "combos": {
+  "freecam": [
+   "ZR",
+   "L",
+   "Up"
+  ],
+  "move_link": [
+   "ZR",
+   "L",
+   "Down"
+  ]
+ }
+}

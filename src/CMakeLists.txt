@@ -56,6 +56,7 @@ function(cemu_use_precompiled_header target_name)
 endfunction()
 
 add_subdirectory(Common)
+add_subdirectory(scripting)
 add_subdirectory(gui)
 add_subdirectory(Cafe)
 add_subdirectory(Cemu)
@@ -141,7 +142,10 @@ if (MACOS_BUNDLE)
 	endforeach(folder)
 
 	if (ENABLE_VULKAN)
-		if (EXISTS "/usr/local/lib/libMoltenVK.dylib")
+		set(MOLTENVK_PATH "" CACHE FILEPATH "Path to libMoltenVK.dylib to include in the app bundle")
+		if (MOLTENVK_PATH AND EXISTS "${MOLTENVK_PATH}")
+			# An explicit local SDK or existing Cemu bundle may supply MoltenVK.
+		elseif (EXISTS "/usr/local/lib/libMoltenVK.dylib")
 			set(MOLTENVK_PATH "/usr/local/lib/libMoltenVK.dylib")
 		elseif (EXISTS "/opt/homebrew/lib/libMoltenVK.dylib")
 			set(MOLTENVK_PATH "/opt/homebrew/lib/libMoltenVK.dylib")
@@ -218,6 +222,26 @@ set_target_properties(CemuBin PROPERTIES
 	OUTPUT_NAME "${OUTPUT_NAME}"
 )
 
+if(MACOS_BUNDLE)
+	set(CEMU_SCRIPTS_DESTINATION "$<TARGET_BUNDLE_DIR:CemuBin>/Contents/SharedSupport/scripts")
+else()
+	set(CEMU_SCRIPTS_DESTINATION "$<TARGET_FILE_DIR:CemuBin>/scripts")
+endif()
+add_custom_target(CemuScriptFiles ALL
+	COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}/scripts" "-DDESTINATION=${CEMU_SCRIPTS_DESTINATION}"
+		-P "${CMAKE_SOURCE_DIR}/cmake/CopyScripts.cmake"
+	DEPENDS CemuBin
+	COMMENT "Installing Python scripts"
+)
+if(WIN32 AND CEMU_PYTHON_RUNTIME_FILES)
+	# Cemu.exe imports python3XY.dll at load time: without it next to the exe (or on PATH) Windows refuses to start it.
+	add_custom_command(TARGET CemuBin POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CEMU_PYTHON_RUNTIME_FILES} "$<TARGET_FILE_DIR:CemuBin>"
+		COMMENT "Copying the Python runtime DLLs next to Cemu"
+		VERBATIM
+	)
+endif()
+
 if(ENABLE_SDL)
 	target_link_libraries(CemuBin PRIVATE SDL3::SDL3)
 endif()
@@ -231,6 +255,7 @@ target_link_libraries(CemuBin PRIVATE
 	CemuGui
 	CemuInput
 	CemuUtil
+	CemuScripting
 )
 
 if(UNIX AND NOT APPLE)

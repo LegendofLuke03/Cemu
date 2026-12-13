@@ -1,0 +1,12 @@
+{
+ "enabled": true,
+ "feed": true,
+ "kinds": "All kinds",
+ "feed_seconds": 2.0,
+ "muted": [],
+ "origin": [
+  250.0,
+  0.0
+ ],
+ "feed_rows": 6
+}

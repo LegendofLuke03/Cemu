@@ -6,6 +6,9 @@
 #include "Cafe/OS/libs/coreinit/coreinit_SystemInfo.h"
 #include "WindowSystem.h"
 #include "input/InputManager.h"
+#include "input/emulated/ProController.h"
+#include "input/emulated/ClassicController.h"
+#include "scripting/Scripting.h"
 
 constinit COSStaticData s_padscoreStaticData;
 
@@ -426,6 +429,55 @@ void padscoreExport_KPADSetConnectCallback(PPCInterpreter_t* hCPU)
 	osLib_returnFromFunction(hCPU, old_callback.GetMPTR());
 }
 
+namespace
+{
+	// Scripting's view of a Pro / Classic controller: the same VPAD button masks the scripts use
+	// for the GamePad (controller.BUTTONS), read from the emulated controller's live mapping.
+	template<typename T>
+	uint32 ScriptButtons(const T& controller)
+	{
+		static constexpr std::pair<uint32, uint32> kMap[] = {
+			{T::kButtonId_A, 0x8000}, {T::kButtonId_B, 0x4000}, {T::kButtonId_X, 0x2000}, {T::kButtonId_Y, 0x1000},
+			{T::kButtonId_Left, 0x0800}, {T::kButtonId_Right, 0x0400}, {T::kButtonId_Up, 0x0200},
+			{T::kButtonId_Down, 0x0100}, {T::kButtonId_ZL, 0x0080}, {T::kButtonId_ZR, 0x0040},
+			{T::kButtonId_L, 0x0020}, {T::kButtonId_R, 0x0010}, {T::kButtonId_Plus, 0x0008},
+			{T::kButtonId_Minus, 0x0004}, {T::kButtonId_Home, 0x0002}};
+		uint32 buttons = 0;
+		for (const auto& [id, mask] : kMap)
+			if (controller.is_mapping_down(id))
+				buttons |= mask;
+		return buttons;
+	}
+
+	bool ScriptProController(unsigned channel, Scripting::ControllerState& state)
+	{
+		if (channel >= InputManager::kMaxWPADControllers)
+			return false;
+		const auto controller = InputManager::instance().get_wpad_controller(channel);
+		if (!controller)
+			return false;
+		if (const auto pro = std::dynamic_pointer_cast<ProController>(controller))
+		{
+			state.buttons = ScriptButtons(*pro);
+			if (pro->is_mapping_down(ProController::kButtonId_StickL))
+				state.buttons |= 0x00040000;
+			if (pro->is_mapping_down(ProController::kButtonId_StickR))
+				state.buttons |= 0x00020000;
+		}
+		else if (const auto classic = std::dynamic_pointer_cast<ClassicController>(controller))
+			state.buttons = ScriptButtons(*classic);
+		else
+			return false;
+		const auto left = controller->get_axis();
+		const auto right = controller->get_rotation();
+		state.left_x = std::clamp(left.x, -1.0f, 1.0f);
+		state.left_y = std::clamp(left.y, -1.0f, 1.0f);
+		state.right_x = std::clamp(right.x, -1.0f, 1.0f);
+		state.right_y = std::clamp(right.y, -1.0f, 1.0f);
+		return true;
+	}
+}
+
 uint64 g_kpadLastRead[InputManager::kMaxWPADControllers] = {0};
 bool g_kpadIsInited = true;
 
@@ -476,6 +528,25 @@ sint32 _KPADRead(uint32 channel, KPADStatus_t* samplingBufs, uint32 length, bety
 	{
 		const auto btn_repeat = padscore::g_padscore.controller_data[channel].btn_repeat;
 		controller->KPADRead(*samplingBufs, btn_repeat);
+		if (Scripting::IsProInputBlocked() && (samplingBufs->devType == kWAPDevURCC || samplingBufs->devType == kWAPDevClassic))
+		{
+			// a script (e.g. a free camera) holds Pro / Classic input neutral for the game
+			samplingBufs->hold = samplingBufs->trig = samplingBufs->release = 0;
+			auto& ex = samplingBufs->ex_status;
+			if (samplingBufs->devType == kWAPDevURCC)
+			{
+				ex.uc.hold = ex.uc.trig = ex.uc.release = 0;
+				ex.uc.lstick = {0.0f, 0.0f};
+				ex.uc.rstick = {0.0f, 0.0f};
+			}
+			else
+			{
+				ex.cl.hold = ex.cl.trig = ex.cl.release = 0;
+				ex.cl.lstick = {0.0f, 0.0f};
+				ex.cl.rstick = {0.0f, 0.0f};
+				ex.cl.ltrigger = ex.cl.rtrigger = 0.0f;
+			}
+		}
 	}
 
 	if (errResult)
@@ -806,6 +877,7 @@ namespace padscore
 			osLib_addFunction("padscore", "KPADInitEx", padscore::export_KPADInitEx);
 
 			osLib_addFunction("padscore", "KPADSetConnectCallback", padscoreExport_KPADSetConnectCallback);
+			Scripting::SetProControllerProvider(ScriptProController);
 			osLib_addFunction("padscore", "KPADReadEx", padscoreExport_KPADReadEx);
 			osLib_addFunction("padscore", "KPADRead", padscoreExport_KPADRead);
 			osLib_addFunction("padscore", "KPADGetUnifiedWpadStatus", padscoreExport_KPADGetUnifiedWpadStatus);

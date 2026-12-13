@@ -995,6 +995,7 @@ void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPa
 		return;
 	swkbd_render(!isPadView);
 	nn::erreula::render(!isPadView);
+	LatteOverlay_renderScripts(isPadView, imageX, imageY, imageWidth, imageHeight);
 	LatteOverlay_render(isPadView);
 	g_renderer->ImguiEnd();
 }

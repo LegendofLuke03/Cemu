@@ -56,6 +56,8 @@ add_library(CemuWxGui STATIC
   GeneralSettings2.h
   GettingStartedDialog.cpp
   GettingStartedDialog.h
+  GraphicPackEditorDialog.cpp
+  GraphicPackEditorDialog.h
   GraphicPacksWindow2.cpp
   GraphicPacksWindow2.h
   wxWindowSystem.cpp
@@ -94,6 +96,12 @@ add_library(CemuWxGui STATIC
   MainWindow.h
   MemorySearcherTool.cpp
   MemorySearcherTool.h
+  MemoryEngineWindow.cpp
+  MemoryEngineWindow.h
+  ScriptGuiManager.cpp
+  ScriptGuiManager.h
+  ScriptingWindow.cpp
+  ScriptingWindow.h
   PadViewFrame.cpp
   PadViewFrame.h
   TitleManager.cpp
@@ -159,6 +167,7 @@ target_link_libraries(CemuWxGui PRIVATE
   CemuComponents
   pugixml::pugixml
   CemuCafe
+  CemuScripting
   PUBLIC
   CURL::libcurl
 )

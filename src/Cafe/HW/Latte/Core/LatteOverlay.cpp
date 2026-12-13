@@ -12,8 +12,16 @@
 
 #include "input/InputManager.h"
 #include "util/SystemInfo/SystemInfo.h"
+#include "scripting/Scripting.h"
+#include "scripting/ScriptGui.h"
+#include "scripting/MeshProjector.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <cmath>
 #include <cinttypes>
+#include <unordered_map>
 
 struct OverlayStats
 {
@@ -561,6 +569,342 @@ void LatteOverlay_render(bool pad_view)
 
 		LatteOverlay_RenderNotifications(position, pivot, direction, notificationsFontSize, pad_view);
 	}
+}
+
+// Script text scales with the game image, so its pixel size changes every frame while the window
+// is resized. Each new size would add a font to ImGui's shared atlas for good (until it outgrows the
+// GPU texture limit), so script text only ever loads fonts from this fixed ladder and ImGui scales
+// the nearest one to the exact size.
+static ImFont* LatteOverlay_scriptFont(float size, ImFont* fallback)
+{
+	static constexpr int kSizes[] = {8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64};
+	int best = kSizes[0];
+	for (const int candidate : kSizes)
+		if (std::abs((float)candidate - size) < std::abs((float)best - size))
+			best = candidate;
+	ImFont* font = ImGui_GetFont((float)best);
+	return font ? font : fallback;
+}
+
+// Textures of the script images (overlay.load_image), owned by the current renderer. Only used by the render thread.
+struct ScriptImageTexture
+{
+	std::weak_ptr<const Scripting::OverlayImage> image; // expires once the image is freed and no drawing names it
+	ImTextureID id{}; // null if the renderer could not create the texture, it is not attempted again
+};
+static std::unordered_map<uint64, ScriptImageTexture> s_scriptImageTextures; // by image id, which is never reused
+// The drawing of the frame that is being prepared, so that its images are the ones which were uploaded for it
+static std::shared_ptr<const std::vector<Scripting::OverlayCommand>> s_scriptCommands;
+
+void LatteOverlay_prepareScriptImages()
+{
+	// Spread the work over several frames when a script loads or frees many images. An image which is not uploaded yet is
+	// left out of the drawing until it is; one upload is always allowed so that large images get their turn.
+	constexpr size_t kMaxUploadsPerFrame = 32;
+	constexpr size_t kMaxUploadBytesPerFrame = 4 * 1024 * 1024;
+	constexpr size_t kMaxReleasesPerFrame = 64;
+
+	s_scriptCommands = Scripting::GetOverlay();
+
+	size_t releases = 0;
+	for (auto it = s_scriptImageTextures.begin(); it != s_scriptImageTextures.end() && releases < kMaxReleasesPerFrame;)
+	{
+		if (!it->second.image.expired())
+		{
+			++it;
+			continue;
+		}
+		if (it->second.id)
+			g_renderer->ReleaseRGBATexture(it->second.id);
+		it = s_scriptImageTextures.erase(it);
+		releases++;
+	}
+
+	// The first image that did not fit last frame's allowance is uploaded first, so that a large image (or one
+	// drawn late) is not starved by new images that keep appearing before it in draw order.
+	static uint64 s_waitingImageId = 0;
+	size_t uploads = 0, uploadedBytes = 0;
+	uint64 firstSkipped = 0;
+	auto upload = [&](const std::shared_ptr<const Scripting::OverlayImage>& shared) {
+		const Scripting::OverlayImage& image = *shared;
+		const ImTextureID id = g_renderer->CreateRGBATexture(image.pixels.data(), {(sint32)image.width, (sint32)image.height});
+		if (!id)
+			cemuLog_log(LogType::Force, "Failed to create a {}x{} texture for a script overlay image", image.width, image.height);
+		s_scriptImageTextures.emplace(image.id, ScriptImageTexture{shared, id});
+		uploads++;
+		uploadedBytes += image.pixels.size();
+	};
+	if (s_waitingImageId && s_scriptImageTextures.find(s_waitingImageId) == s_scriptImageTextures.end())
+	{
+		for (const auto& command : *s_scriptCommands)
+		{
+			if (command.kind == Scripting::OverlayCommand::Kind::Image && command.image &&
+				command.image->id == s_waitingImageId)
+			{
+				upload(command.image);
+				break;
+			}
+		}
+	}
+	for (const auto& command : *s_scriptCommands)
+	{
+		if (command.kind != Scripting::OverlayCommand::Kind::Image || !command.image)
+			continue;
+		const Scripting::OverlayImage& image = *command.image;
+		if (s_scriptImageTextures.find(image.id) != s_scriptImageTextures.end())
+			continue;
+		if (uploads >= kMaxUploadsPerFrame || (uploads > 0 && uploadedBytes + image.pixels.size() > kMaxUploadBytesPerFrame))
+		{
+			if (!firstSkipped)
+				firstSkipped = image.id;
+			continue;
+		}
+		upload(command.image);
+	}
+	s_waitingImageId = firstSkipped;
+}
+
+void LatteOverlay_releaseScriptImages()
+{
+	for (const auto& [imageId, texture] : s_scriptImageTextures)
+	{
+		if (texture.id)
+			g_renderer->ReleaseRGBATexture(texture.id);
+	}
+	s_scriptImageTextures.clear();
+	s_scriptCommands.reset();
+}
+
+void LatteOverlay_renderScripts(bool pad_view, sint32 imageX, sint32 imageY, sint32 imageWidth, sint32 imageHeight)
+{
+	if (pad_view || imageWidth <= 0 || imageHeight <= 0)
+		return;
+	{
+		// Publish the pointer in script canvas coordinates (for click-to-select and free cam).
+		auto& input = InputManager::instance();
+		Scripting::PointerState pointer;
+		const auto position = input.get_mouse_position(false);
+		pointer.x = (float)(position.x - imageX) * Scripting::kOverlayWidth / (float)imageWidth;
+		pointer.y = (float)(position.y - imageY) * Scripting::kOverlayHeight / (float)imageHeight;
+		pointer.inside = pointer.x >= 0 && pointer.y >= 0 && pointer.x < Scripting::kOverlayWidth &&
+			pointer.y < Scripting::kOverlayHeight;
+		{
+			std::shared_lock lock(input.m_main_mouse.m_mutex);
+			pointer.left = input.m_main_mouse.left_down;
+			pointer.right = input.m_main_mouse.right_down;
+		}
+		Scripting::SetPointer(pointer);
+	}
+	auto commands = std::exchange(s_scriptCommands, nullptr);
+	if (!commands)
+		commands = Scripting::GetOverlay();
+	const auto messages = ScriptGui::ActiveOsdMessages();
+	const auto scenes = Scripting::GetMeshScenes();
+	size_t enabledScenes = 0;
+	for (const auto& scene : *scenes)
+		enabledScenes += scene->state.enabled ? 1 : 0;
+	if (commands->empty() && messages.empty() && enabledScenes == 0)
+		return;
+	// Script coordinates use a fixed canvas stretched over the image Cemu actually drew,
+	// so they follow the game's picture regardless of window size or aspect setting.
+	const float scaleX = (float)imageWidth / Scripting::kOverlayWidth;
+	const float scaleY = (float)imageHeight / Scripting::kOverlayHeight;
+	const float scale = std::min(scaleX, scaleY);
+	auto point = [&](float x, float y) { return ImVec2((float)imageX + x * scaleX, (float)imageY + y * scaleY); };
+	// Without RendererHasVtxOffset (Cemu's Vulkan backend) one draw list must stay
+	// below 64K vertices or 16-bit indices wrap; stop early rather than corrupt it.
+	const bool largeMeshes = (ImGui::GetIO().BackendFlags & ImGuiBackendFlags_RendererHasVtxOffset) != 0;
+	constexpr int kSmallMeshVertexBudget = 60000;
+	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+	ImFont* defaultFont = ImGui::GetFont();
+	// Keep script drawing on the game picture: world lines that run off-screen would otherwise
+	// cross the letterbox bars when the window's aspect differs from the game's.
+	drawList->PushClipRect(ImVec2((float)imageX, (float)imageY),
+		ImVec2((float)(imageX + imageWidth), (float)(imageY + imageHeight)), true);
+	// World meshes (collision, colliders etc.), one scene per script: projected natively, nearest
+	// primitives within budget (the vertex room is shared between the scenes).
+	if (enabledScenes)
+	{
+		static thread_local std::vector<MeshProjector::ScreenPrimitive> s_primitives;
+		// The same meshes seen through the same camera as last frame (standing still): the projection is reused.
+		static std::vector<std::shared_ptr<const Scripting::MeshScene>> s_lastScenes;
+		static int s_lastViewport[4]{};
+		const int viewportKey[4] = {imageX, imageY, imageWidth, imageHeight};
+		bool same = s_lastScenes.size() == scenes->size() && std::equal(std::begin(viewportKey), std::end(viewportKey),
+			std::begin(s_lastViewport));
+		for (size_t i = 0; same && i < scenes->size(); ++i)
+		{
+			const auto& a = *(*scenes)[i];
+			const auto& b = *s_lastScenes[i];
+			same = a.groups == b.groups && a.occluder == b.occluder && a.owner == b.owner
+				&& std::memcmp(&a.state, &b.state, sizeof(a.state)) == 0;
+		}
+		const auto projectStart = std::chrono::steady_clock::now();
+		if (!same)
+		{
+			s_primitives.clear();
+			const size_t vertexRoom = (largeMeshes ? 1500000 : 50000) / enabledScenes; // leave room for labels
+			for (const auto& mesh : *scenes)
+			{
+				if (!mesh->state.enabled)
+					continue;
+				const size_t triangleBudget = std::min<size_t>(mesh->state.maxTriangles, vertexRoom * 2 / 3 / 4);
+				const size_t lineBudget = std::min<size_t>((size_t)mesh->state.maxTriangles * 3, vertexRoom / 3 / 8);
+				MeshProjector::Project(*mesh, {(float)imageX, (float)imageY, (float)imageWidth, (float)imageHeight},
+					{triangleBudget, lineBudget}, s_primitives);
+			}
+			if (enabledScenes > 1)
+				MeshProjector::SortMerged(s_primitives);
+			s_lastScenes.assign(scenes->begin(), scenes->end());
+			std::copy(std::begin(viewportKey), std::end(viewportKey), std::begin(s_lastViewport));
+		}
+		const auto drawStart = std::chrono::steady_clock::now();
+		for (const auto& mesh : *scenes)     // a free camera hides the (unrelated) game picture
+		{
+			const uint32 bg = mesh->state.background;
+			if (mesh->state.enabled && (bg >> 24))
+				drawList->AddRectFilled(ImVec2((float)imageX, (float)imageY),
+					ImVec2((float)(imageX + imageWidth), (float)(imageY + imageHeight)),
+					IM_COL32((bg >> 16) & 0xFF, (bg >> 8) & 0xFF, bg & 0xFF, bg >> 24));
+		}
+		const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+		const ImDrawListFlags savedFlags = drawList->Flags;
+		drawList->Flags &= ~ImDrawListFlags_AntiAliasedFill; // dense meshes: no fringe vertices
+		// Written in batches (one PrimReserve for thousands of primitives, under the 16-bit index limit): lines as
+		// plain quads, fills as triangles / quads. Per-primitive AddLine calls cost the render thread a lot here.
+		constexpr size_t kBatchVertices = 16000;
+		size_t at = 0;
+		while (at < s_primitives.size())
+		{
+			size_t end = at, vertices = 0, indices = 0;
+			while (end < s_primitives.size() && vertices + 4 <= kBatchVertices)
+			{
+				const auto& primitive = s_primitives[end++];
+				vertices += primitive.count == 2 ? 4 : primitive.count;
+				indices += primitive.count == 3 ? 3 : 6;
+			}
+			drawList->PrimReserve(static_cast<int>(indices), static_cast<int>(vertices));
+			for (; at < end; ++at)
+			{
+				const auto& primitive = s_primitives[at];
+				const uint32 argb = primitive.color;
+				const ImU32 color = IM_COL32((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >> 24) & 0xFF);
+				const auto& p = primitive.p;
+				const ImDrawIdx base = static_cast<ImDrawIdx>(drawList->_VtxCurrentIdx);
+				if (primitive.count == 2)
+				{
+					float dx = p[1].x - p[0].x, dy = p[1].y - p[0].y;
+					const float length = std::sqrt(dx * dx + dy * dy);
+					const float half = 0.5f * std::max(1.0f, primitive.lineThickness * scale);
+					if (length > 1e-6f)
+						dx = dx / length * half, dy = dy / length * half;
+					else
+						dx = half, dy = 0.0f;
+					drawList->PrimWriteVtx(ImVec2(p[0].x - dy, p[0].y + dx), uv, color);
+					drawList->PrimWriteVtx(ImVec2(p[1].x - dy, p[1].y + dx), uv, color);
+					drawList->PrimWriteVtx(ImVec2(p[1].x + dy, p[1].y - dx), uv, color);
+					drawList->PrimWriteVtx(ImVec2(p[0].x + dy, p[0].y - dx), uv, color);
+				}
+				else
+					for (int i = 0; i < primitive.count; ++i)
+						drawList->PrimWriteVtx(ImVec2(p[i].x, p[i].y), uv, color);
+				drawList->PrimWriteIdx(base);
+				drawList->PrimWriteIdx(static_cast<ImDrawIdx>(base + 1));
+				drawList->PrimWriteIdx(static_cast<ImDrawIdx>(base + 2));
+				if (primitive.count != 3)
+				{
+					drawList->PrimWriteIdx(base);
+					drawList->PrimWriteIdx(static_cast<ImDrawIdx>(base + 2));
+					drawList->PrimWriteIdx(static_cast<ImDrawIdx>(base + 3));
+				}
+			}
+		}
+		drawList->Flags = savedFlags;
+		const auto drawEnd = std::chrono::steady_clock::now();
+		Scripting::SetMeshTiming(std::chrono::duration<float, std::milli>(drawStart - projectStart).count(),
+			std::chrono::duration<float, std::milli>(drawEnd - drawStart).count(),
+			static_cast<uint32_t>(s_primitives.size()), same);
+	}
+	for (const auto& command : *commands)
+	{
+		if (!largeMeshes && drawList->VtxBuffer.Size > kSmallMeshVertexBudget)
+			break;
+		const uint32 argb = command.color;
+		const ImU32 color = IM_COL32((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >> 24) & 0xFF);
+		const float thickness = std::max(1.0f, command.thickness * scale);
+		const float* v = command.v;
+		switch (command.kind)
+		{
+		case Scripting::OverlayCommand::Kind::Line:
+			drawList->AddLine(point(v[0], v[1]), point(v[2], v[3]), color, thickness);
+			break;
+		case Scripting::OverlayCommand::Kind::Rect:
+			drawList->AddRect(point(v[0], v[1]), point(v[2], v[3]), color, v[4] * scale, 0, thickness);
+			break;
+		case Scripting::OverlayCommand::Kind::RectFilled:
+			drawList->AddRectFilled(point(v[0], v[1]), point(v[2], v[3]), color, v[4] * scale);
+			break;
+		case Scripting::OverlayCommand::Kind::Circle:
+			drawList->AddCircle(point(v[0], v[1]), std::max(0.0f, v[2]) * scale, color, 0, thickness);
+			break;
+		case Scripting::OverlayCommand::Kind::CircleFilled:
+			drawList->AddCircleFilled(point(v[0], v[1]), std::max(0.0f, v[2]) * scale, color);
+			break;
+		case Scripting::OverlayCommand::Kind::Triangle:
+			drawList->AddTriangle(point(v[0], v[1]), point(v[2], v[3]), point(v[4], v[5]), color, thickness);
+			break;
+		case Scripting::OverlayCommand::Kind::TriangleFilled:
+			drawList->AddTriangleFilled(point(v[0], v[1]), point(v[2], v[3]), point(v[4], v[5]), color);
+			break;
+		case Scripting::OverlayCommand::Kind::Text:
+		{
+			if (command.text.empty())
+				break;
+			const float size = v[2] * scale;
+			ImFont* font = LatteOverlay_scriptFont(size, defaultFont);
+			const char* begin = command.text.data();
+			const char* end = begin + command.text.size();
+			const ImVec2 at = point(v[0], v[1]);
+			if (v[3] != 0.0f) // bold: dark outline, then the text struck twice one pixel apart
+			{
+				const float o = std::max(1.0f, std::round(size / 14.0f));
+				const ImU32 outline = IM_COL32(0, 0, 0, std::min(230u, (argb >> 24) & 0xFF));
+				for (const ImVec2 d : {ImVec2(-o, 0), ImVec2(o + 1, 0), ImVec2(0, -o), ImVec2(0, o), ImVec2(-o, -o),
+										ImVec2(o + 1, o), ImVec2(-o, o), ImVec2(o + 1, -o)})
+					drawList->AddText(font, size, ImVec2(at.x + d.x, at.y + d.y), outline, begin, end);
+				drawList->AddText(font, size, ImVec2(at.x + 1, at.y), color, begin, end);
+			}
+			drawList->AddText(font, size, at, color, begin, end);
+			break;
+		}
+		case Scripting::OverlayCommand::Kind::Image:
+		{
+			const auto it = command.image ? s_scriptImageTextures.find(command.image->id) : s_scriptImageTextures.end();
+			if (it == s_scriptImageTextures.end() || !it->second.id)
+				break; // not uploaded yet
+			drawList->AddImage(it->second.id, point(v[0], v[1]), point(v[2], v[3]), ImVec2(v[4], v[5]), ImVec2(v[6], v[7]), color);
+			break;
+		}
+		}
+	}
+	// gui.add_osd_message(): newest at the bottom-left, above the game image's edge.
+	const float osdSize = 16.0f * scale;
+	ImFont* osdFont = LatteOverlay_scriptFont(osdSize, nullptr);
+	float y = (float)(imageY + imageHeight) - 12.0f * scale;
+	for (auto it = messages.rbegin(); it != messages.rend(); ++it)
+	{
+		y -= osdSize * 1.35f;
+		const uint32 argb = it->color;
+		const ImVec2 position((float)imageX + 12.0f * scale, y);
+		const char* begin = it->text.data();
+		const char* end = begin + it->text.size();
+		const ImVec2 extent = (osdFont ? osdFont : defaultFont)->CalcTextSizeA(osdSize, FLT_MAX, 0.0f, begin, end);
+		drawList->AddRectFilled(ImVec2(position.x - 6, position.y - 3), ImVec2(position.x + extent.x + 6, position.y + extent.y + 3),
+			IM_COL32(0, 0, 0, 150), 4.0f);
+		drawList->AddText(osdFont ? osdFont : defaultFont, osdSize, position,
+			IM_COL32((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >> 24) & 0xFF), begin, end);
+	}
+	drawList->PopClipRect();
 }
 
 void LatteOverlay_init()

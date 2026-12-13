@@ -66,6 +66,7 @@ std::optional<int> LaunchSettings::HandleCommandline(const std::vector<std::wstr
 		("game,g", po::wvalue<std::wstring>(), "Path of game to launch")
 		("title-id,t", po::value<std::string>(), "Title ID of the title to be launched (overridden by --game)")
 		("mlc,m", po::wvalue<std::wstring>(), "Custom mlc folder location")
+		("script", po::wvalue<std::vector<std::wstring>>()->composing(), "Python script to run on the first game frame (repeatable)")
 
 		("fullscreen,f", po::value<bool>()->implicit_value(true), "Launch games in fullscreen mode")
 		("ud,u", po::value<bool>()->implicit_value(true), "Render output upside-down")
@@ -177,6 +178,19 @@ std::optional<int> LaunchSettings::HandleCommandline(const std::vector<std::wstr
 			const auto id = ConvertString<uint32>(vm["account"].as<std::string>(), 16);
 			if (id >= Account::kMinPersistendId)
 				s_persistent_id = id;
+		}
+		if (vm.count("script"))
+		{
+			for (const auto& script : vm["script"].as<std::vector<std::wstring>>())
+			{
+				fs::path path(script);
+				if (!fs::is_regular_file(path))
+				{
+					std::cerr << "Python script does not exist: " << path << '\n';
+					return 1;
+				}
+				s_python_scripts.push_back(fs::absolute(path));
+			}
 		}
 		
 		if (vm.count("fullscreen"))

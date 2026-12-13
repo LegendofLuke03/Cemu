@@ -1,6 +1,7 @@
 #include "helpers/wxHelpers.h"
 #include "wxgui/wxgui.h"
 #include "wxgui/GraphicPacksWindow2.h"
+#include "wxgui/GraphicPackEditorDialog.h"
 #include "wxgui/DownloadGraphicPacksWindow.h"
 #include "wxgui/DownloadCustomGraphicPackWindow.h"
 #include "Cafe/GraphicPack/GraphicPack2.h"
@@ -196,7 +197,8 @@ void GraphicPacksWindow2::RefreshGraphicPacks()
 
 GraphicPacksWindow2::GraphicPacksWindow2(wxWindow* parent, uint64_t title_id_filter)
 	: wxDialog(parent, wxID_ANY, _("Graphic packs"), wxDefaultPosition, wxSize(1000,670), wxCLOSE_BOX | wxCLIP_CHILDREN | wxCAPTION | wxRESIZE_BORDER),
-		m_installed_games(CafeTitleList::GetAllTitleIds())
+		m_installed_games(CafeTitleList::GetAllTitleIds()),
+		m_title_id_filter(title_id_filter)
 {
 	if (title_id_filter != 0)
 		m_filter = fmt::format("{:x}", title_id_filter);
@@ -296,6 +298,11 @@ GraphicPacksWindow2::GraphicPacksWindow2(wxWindow* parent, uint64_t title_id_fil
 				m_reload_shaders->Disable();
 				box_sizer->Add(m_reload_shaders, 0, wxEXPAND | wxALL, 5);
 
+				m_edit_graphic_pack = new wxButton(box, wxID_ANY, _("Edit..."));
+				m_edit_graphic_pack->Bind(wxEVT_BUTTON, &GraphicPacksWindow2::OnEditGraphicPack, this);
+				m_edit_graphic_pack->Disable();
+				box_sizer->Add(m_edit_graphic_pack, 0, wxEXPAND | wxALL, 5);
+
 				inner_sizer->Add(box_sizer, 0, wxEXPAND | wxALL, 5);
 			}
 
@@ -315,6 +322,10 @@ GraphicPacksWindow2::GraphicPacksWindow2(wxWindow* parent, uint64_t title_id_fil
 		m_update_graphicPacks = new wxButton(m_right_panel, wxID_ANY, _("Download latest community graphic packs"));
 		m_update_graphicPacks->Bind(wxEVT_BUTTON, &GraphicPacksWindow2::OnCheckForUpdates, this);
 		row->Add(m_update_graphicPacks, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+
+		m_new_graphic_pack = new wxButton(m_right_panel, wxID_ANY, _("New graphic pack..."));
+		m_new_graphic_pack->Bind(wxEVT_BUTTON, &GraphicPacksWindow2::OnNewGraphicPack, this);
+		row->Add(m_new_graphic_pack, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
 
 		m_download_from_url = new wxHyperlinkCtrl(m_right_panel, wxID_ANY, _("Or download pack from URL..."), _(""));
 		m_download_from_url->Bind(wxEVT_HYPERLINK, &GraphicPacksWindow2::OnClickCustomDownload, this);
@@ -415,6 +426,8 @@ GraphicPacksWindow2::~GraphicPacksWindow2()
 	m_graphic_pack_tree->Unbind(wxEVT_CHECKTREE_CHOICE, &GraphicPacksWindow2::OnTreeChoiceChanged, this);
 	// m_active_preset->Unbind(wxEVT_CHOICE, &GraphicPacksWindow2::OnActivePresetChanged, this);
 	m_reload_shaders->Unbind(wxEVT_BUTTON, &GraphicPacksWindow2::OnReloadShaders, this);
+	m_edit_graphic_pack->Unbind(wxEVT_BUTTON, &GraphicPacksWindow2::OnEditGraphicPack, this);
+	m_new_graphic_pack->Unbind(wxEVT_BUTTON, &GraphicPacksWindow2::OnNewGraphicPack, this);
 
 	SaveStateToConfig();
 }
@@ -509,6 +522,7 @@ void GraphicPacksWindow2::OnTreeSelectionChanged(wxTreeEvent& event)
 				LoadPresetSelections(gp);
 				
 				m_reload_shaders->Enable(gp->HasShaders());
+				m_edit_graphic_pack->Enable(true);
 
 				m_shown_graphic_pack = gp;
 
@@ -523,6 +537,7 @@ void GraphicPacksWindow2::OnTreeSelectionChanged(wxTreeEvent& event)
 	m_graphic_pack_description->SetLabel(wxEmptyString);
 
 	m_reload_shaders->Disable();
+	m_edit_graphic_pack->Disable();
 
 	m_shown_graphic_pack.reset();
 
@@ -638,6 +653,91 @@ void GraphicPacksWindow2::OnReloadShaders(wxCommandEvent& event)
 		ReloadPack(m_shown_graphic_pack);
 }
 
+void GraphicPacksWindow2::OnEditGraphicPack(wxCommandEvent& event)
+{
+	if (!m_shown_graphic_pack)
+		return;
+
+	const fs::path packDir = m_shown_graphic_pack->GetRulesPath().parent_path();
+	auto editedPack = m_shown_graphic_pack;
+
+	GraphicPackEditorDialog editor(this, packDir, editedPack, [this, editedPack](bool rulesModified) {
+		const bool isRunning = CafeSystem::IsTitleRunning() && editedPack->ContainsTitleId(CafeSystem::GetForegroundTitleId());
+		if (isRunning)
+		{
+			if (!rulesModified && !editedPack->RequiresRestart(false, false))
+				ReloadPack(editedPack);
+			else if (!m_info_bar->IsShown())
+				m_info_bar->ShowMessage(_("Restart of Cemu required for rules.txt changes to take effect"));
+		}
+		else if (!CafeSystem::IsTitleRunning())
+		{
+			SaveStateToConfig();
+			RefreshGraphicPacks();
+			m_shown_graphic_pack.reset();
+			FillGraphicPackList();
+			UpdateOptionsLayout();
+		}
+	});
+
+	editor.ShowModal();
+	if (editor.WasModified() && !CafeSystem::IsTitleRunning())
+	{
+		SaveStateToConfig();
+		RefreshGraphicPacks();
+		m_shown_graphic_pack.reset();
+		FillGraphicPackList();
+		UpdateOptionsLayout();
+	}
+}
+
+void GraphicPacksWindow2::OnNewGraphicPack(wxCommandEvent& event)
+{
+	if (CafeSystem::IsTitleRunning())
+		return;
+
+	NewGraphicPackDialog newDlg(this, m_title_id_filter);
+	if (newDlg.ShowModal() != wxID_OK)
+		return;
+
+	SaveStateToConfig();
+	RefreshGraphicPacks();
+	m_shown_graphic_pack.reset();
+	FillGraphicPackList();
+
+	const fs::path createdDir = newDlg.GetCreatedPackDir();
+	GraphicPackPtr createdPack;
+	for (const auto& gp : GraphicPack2::GetGraphicPacks())
+	{
+		if (gp->GetRulesPath().parent_path().lexically_normal() == createdDir.lexically_normal())
+		{
+			createdPack = gp;
+			break;
+		}
+	}
+
+	GraphicPackEditorDialog editor(this, createdDir, createdPack, [this](bool) {
+		if (!CafeSystem::IsTitleRunning())
+		{
+			SaveStateToConfig();
+			RefreshGraphicPacks();
+			m_shown_graphic_pack.reset();
+			FillGraphicPackList();
+			UpdateOptionsLayout();
+		}
+	});
+	editor.ShowModal();
+
+	if (editor.WasModified() && !CafeSystem::IsTitleRunning())
+	{
+		SaveStateToConfig();
+		RefreshGraphicPacks();
+		m_shown_graphic_pack.reset();
+		FillGraphicPackList();
+		UpdateOptionsLayout();
+	}
+}
+
 void GraphicPacksWindow2::OnClickCustomDownload(wxCommandEvent& event)
 {
 	DownloadCustomGraphicPackWindow frame(this);
@@ -724,15 +824,18 @@ void GraphicPacksWindow2::OnInstalledGamesChanged(wxCommandEvent& event)
 void GraphicPacksWindow2::UpdateTitleRunning(bool running)
 {
 	m_update_graphicPacks->Enable(!running);
+	m_new_graphic_pack->Enable(!running);
 	m_download_from_url->Enable(!running);
 	if(running)
 	{
 		m_download_from_url->SetToolTip(_("Graphic packs cannot be updated while a game is running."));
+		m_new_graphic_pack->SetToolTip(_("New graphic packs cannot be created while a game is running."));
 		m_update_graphicPacks->SetToolTip(_("Graphic packs cannot be updated while a game is running."));
 	}
 	else
 	{
 		m_update_graphicPacks->SetToolTip(nullptr);
+		m_new_graphic_pack->SetToolTip(nullptr);
 		m_download_from_url->SetToolTip(nullptr);
 	}
 }

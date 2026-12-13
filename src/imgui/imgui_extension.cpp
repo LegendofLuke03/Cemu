@@ -56,10 +56,16 @@ std::stack<int> g_font_requests;
 
 void ImGui_PrecacheFonts()
 {
+	bool added = false;
 	while (!g_font_requests.empty())
 	{
 		const int size = g_font_requests.top();
 		g_font_requests.pop();
+		// ImGui_GetFont queues a size once per call until the font exists, so the same size can be
+		// requested many times in one frame (one per text drawn). Every AddFont grows the shared
+		// atlas for good; adding duplicates made it outgrow the GPU's texture limit and crash.
+		if (size <= 0 || g_imgui_fonts.find(size) != g_imgui_fonts.cend())
+			continue;
 		
 		auto& io = ImGui::GetIO();
 		cemu_assert(io.Fonts->Locked == false);
@@ -101,8 +107,12 @@ void ImGui_PrecacheFonts()
 #endif
 
 		g_imgui_fonts[(int)size] = font;
-
+		added = true;
+	}
+	if (added)
+	{
 		// Vulkan doesn't let us destroy resources that are still being used, so we flush here
+		// (once for all the fonts added this frame)
 		g_renderer->Flush(true);
 		g_renderer->DeleteFontTextures();
 	}
@@ -119,7 +129,8 @@ ImFont* ImGui_GetFont(float size)
 	if (it != g_imgui_fonts.cend())
 		return it->second;
 
-	g_font_requests.emplace((int)size);
+	if (g_font_requests.empty() || g_font_requests.top() != (int)size)
+		g_font_requests.emplace((int)size); // duplicates further down are skipped when precaching
 	return nullptr; // will create the font in next precache call
 }
 

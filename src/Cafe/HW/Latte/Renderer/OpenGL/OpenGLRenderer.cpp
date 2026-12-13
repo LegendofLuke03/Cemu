@@ -178,6 +178,8 @@ bool OpenGLRenderer::ImguiBegin(bool mainWindow)
 	if (glClipControl)
 		glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
 
+	if (mainWindow)
+		LatteOverlay_prepareScriptImages();
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_UpdateWindowInformation(mainWindow);
 	ImGui::NewFrame();
@@ -223,6 +225,43 @@ void OpenGLRenderer::DeleteTexture(ImTextureID id)
 		GLuint textureId = (GLuint)(uintptr_t)id;
 		glDeleteTextures(1, &textureId);
 	}
+}
+
+ImTextureID OpenGLRenderer::CreateRGBATexture(const uint8* texels, const Vector2i& size)
+{
+	// this runs between game frames, leave the tracked texture binding as it is
+	GLint prevTexture = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
+
+	GLuint textureId = 0;
+	glGenTextures(1, &textureId);
+	if (textureId == 0)
+		return nullptr;
+	glBindTexture(GL_TEXTURE_2D, textureId);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+	// not GL_SRGB8_ALPHA8 since vertex colors aren't decoded either and both have to look the same with GL_FRAMEBUFFER_SRGB
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size.x, size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+	GLint uploadedWidth = 0; // remains zero if the driver could not allocate the texture
+	glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &uploadedWidth);
+	glBindTexture(GL_TEXTURE_2D, (GLuint)prevTexture);
+	if (uploadedWidth != size.x)
+	{
+		glDeleteTextures(1, &textureId);
+		return nullptr;
+	}
+	return (ImTextureID)(uintptr_t)textureId;
+}
+
+void OpenGLRenderer::ReleaseRGBATexture(ImTextureID id)
+{
+	// GL keeps a deleted texture alive until the commands which were already issued with it have completed
+	const GLuint textureId = (GLuint)(uintptr_t)id;
+	if (textureId != 0)
+		glDeleteTextures(1, &textureId);
 }
 
 void OpenGLRenderer::DeleteFontTextures()
@@ -415,6 +454,12 @@ void OpenGLRenderer::Initialize()
 
 	// imgui
 	ImGui_ImplOpenGL3_Init("#version 130");
+}
+
+void OpenGLRenderer::Shutdown()
+{
+	LatteOverlay_releaseScriptImages();
+	Renderer::Shutdown();
 }
 
 bool OpenGLRenderer::IsPadWindowActive()

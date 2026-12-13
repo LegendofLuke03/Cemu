@@ -111,6 +111,8 @@ struct MetalState
     // If the FBO changes, but it's the same FBO as the last one with some omitted attachments, this FBO doesn't change
     MetalActiveFBOState m_lastUsedFBO;
     bool m_fboChanged = false;
+    // Color textures attached to the current render pass. Only used for identity checks, never dereferenced
+    const class LatteTexture* m_renderPassColorTextures[LATTE_NUM_COLOR_TARGET] = {nullptr};
 
     size_t m_vertexBufferOffsets[MAX_MTL_VERTEX_BUFFERS];
     class LatteTextureViewMtl* m_textures[LATTE_NUM_MAX_TEX_UNITS * 3] = {nullptr};
@@ -192,6 +194,8 @@ public:
 	void ImguiEnd() override;
 	ImTextureID GenerateTexture(const std::vector<uint8>& data, const Vector2i& size) override;
 	void DeleteTexture(ImTextureID id) override;
+	ImTextureID CreateRGBATexture(const uint8* texels, const Vector2i& size) override;
+	void ReleaseRGBATexture(ImTextureID id) override;
 	void DeleteFontTextures() override;
 
 	bool UseTFViaSSBO() const override { return true; }
@@ -346,7 +350,7 @@ public:
 
     bool AcquireDrawable(bool mainWindow);
 
-    //bool CheckIfRenderPassNeedsFlush(LatteDecompilerShader* shader);
+    bool CheckIfRenderPassNeedsFlush(const LatteDecompilerShader* shader) const;
     void BindStageResources(MTL::RenderCommandEncoder* renderCommandEncoder, LatteDecompilerShader* shader, bool usesGeometryShader);
 
     void ClearColorTextureInternal(MTL::Texture* mtlTexture, sint32 sliceIndex, sint32 mipIndex, float r, float g, float b, float a);

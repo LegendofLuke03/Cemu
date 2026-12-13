@@ -7,6 +7,7 @@
 #include "input/InputManager.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "Cafe/CafeSystem.h"
+#include "scripting/Scripting.h"
 
 enum ControllerVPADMapping2 : uint32
 {
@@ -206,7 +207,7 @@ void VPADController::update_touch(VPADStatus_t& status)
 
 		m_last_touch_position = glm::ivec2{status.tpData.x, status.tpData.y};
 	}
-	else if (const auto left_mouse = instance.get_left_down_mouse_info(&pad_view))
+	else if (const auto left_mouse = Scripting::IsPointerCaptured() ? std::nullopt : instance.get_left_down_mouse_info(&pad_view))
 	{
 		glm::ivec2 image_pos, image_size;
 		LatteRenderTarget_getScreenImageArea(&image_pos.x, &image_pos.y, &image_size.x, &image_size.y, nullptr, nullptr, pad_view);

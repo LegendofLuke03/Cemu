@@ -904,7 +904,13 @@ void LatteDecompiler_analyze(LatteDecompilerShaderContext* shaderContext, LatteD
 		shader->textureRenderTargetIndex[i] = 255;
 	}
 	// check if textures are used as render targets
-	if (shader->shaderType == LatteConst::ShaderType::Pixel)
+	// this is only relevant if they can be accessed via framebuffer fetch, otherwise they are bound like any other texture
+	bool detectTextureRenderTargets = false;
+#ifdef ENABLE_METAL
+	if (shader->shaderType == LatteConst::ShaderType::Pixel && g_renderer->GetType() == RendererAPI::Metal)
+		detectTextureRenderTargets = static_cast<MetalRenderer*>(g_renderer.get())->SupportsFramebufferFetch();
+#endif
+	if (detectTextureRenderTargets)
 	{
 		struct {
 		    sint32 index;

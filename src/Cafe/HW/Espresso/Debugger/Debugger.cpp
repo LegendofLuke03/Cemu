@@ -1,5 +1,6 @@
 #include "Common/precompiled.h"
 #include "Debugger.h"
+#include "scripting/Scripting.h"
 #include "Cafe/OS/RPL/rpl_structs.h"
 #include "Cemu/PPCAssembler/ppcAssembler.h"
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
@@ -686,12 +687,17 @@ void debugger_enterTW(PPCInterpreter_t* hCPU, bool isSingleStep)
 	// handle logging points
 	DebuggerBreakpoint* bp = debugger_getFirstBP(hCPU->instructionPointer);
 	bool shouldBreak = debuggerBPChain_hasType(bp, DEBUGGER_BP_T_NORMAL) || debuggerBPChain_hasType(bp, DEBUGGER_BP_T_ONE_SHOT);
+	bool scriptHook = false;
 	while (bp)
 	{
 		if (bp->bpType == DEBUGGER_BP_T_LOGGING && bp->enabled)
 			debugger_handleLoggingBreakpoint(hCPU, bp);
+		if (bp->bpType == DEBUGGER_BP_T_SCRIPT && bp->enabled)
+			scriptHook = true;
 		bp = bp->next;
 	}
+	if (scriptHook)
+		Scripting::OnCodeHook(hCPU->instructionPointer, hCPU->gpr);
 	// for logging breakpoints skip the waiting and notifying of the UI
 	DebuggerStepCommand stepCommand = DebuggerStepCommand::Run;
 	if (shouldBreak || isSingleStep)

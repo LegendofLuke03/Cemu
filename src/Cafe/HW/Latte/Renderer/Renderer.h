@@ -90,6 +90,12 @@ public:
 	virtual void ImguiEnd() = 0;
 	virtual ImTextureID GenerateTexture(const std::vector<uint8>& data, const Vector2i& size) = 0;
 	virtual void DeleteTexture(ImTextureID id) = 0;
+	// Straight-alpha RGBA8 imgui textures (row 0 at the top) which can be created and released while a game is running.
+	// Texels are used as they are, exactly like imgui vertex colors, so both look the same whatever the backbuffer format is.
+	// CreateRGBATexture returns nullptr on failure. Must not be called while the imgui render pass is active (see LatteOverlay_prepareScriptImages)
+	// ReleaseRGBATexture does not stall: the texture is destroyed once the GPU is done with it. It must not be drawn again
+	virtual ImTextureID CreateRGBATexture(const uint8* texels, const Vector2i& size) = 0;
+	virtual void ReleaseRGBATexture(ImTextureID id) = 0;
 	virtual void DeleteFontTextures() = 0;
 
 	GfxVendor GetVendor() const { return m_vendor; }

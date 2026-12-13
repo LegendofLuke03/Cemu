@@ -23,6 +23,9 @@ class TitleManager;
 class GraphicPacksWindow2;
 class EmulatedUSBDeviceFrame;
 class wxLaunchGameEvent;
+class ScriptingWindow;
+class ScriptGuiManager;
+class MemoryEngineWindow;
 
 wxDECLARE_EVENT(wxEVT_LAUNCH_GAME, wxLaunchGameEvent);
 wxDECLARE_EVENT(wxEVT_SET_WINDOW_TITLE, wxCommandEvent);
@@ -167,6 +170,9 @@ private:
 	wxRect GetDesktopRect();
 
 	MemorySearcherTool* m_toolWindow = nullptr;
+	ScriptingWindow* m_scriptingWindow = nullptr;
+	MemoryEngineWindow* m_memoryEngineWindow = nullptr;
+	std::unique_ptr<ScriptGuiManager> m_scriptGui; // native windows for cemu.gui scripts
 	TitleManager* m_title_manager = nullptr;
 	EmulatedUSBDeviceFrame* m_usb_devices = nullptr;
 	PadViewFrame* m_padView = nullptr;

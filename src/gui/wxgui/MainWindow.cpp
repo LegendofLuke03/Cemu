@@ -7,6 +7,10 @@
 #include "CemuUpdateWindow.h"
 #include "GraphicPacksWindow2.h"
 #include "AudioDebuggerWindow.h"
+#include "ScriptingWindow.h"
+#include "ScriptGuiManager.h"
+#include "MemoryEngineWindow.h"
+#include "scripting/Scripting.h"
 #include "input/InputSettings2.h"
 #include "input/HotkeySettings.h"
 #include "debugger/DebuggerWindow2.h"
@@ -114,6 +118,8 @@ enum
 	MAINFRAME_MENU_ID_TOOLS_TITLE_MANAGER,
 	MAINFRAME_MENU_ID_TOOLS_DOWNLOAD_MANAGER,
 	MAINFRAME_MENU_ID_TOOLS_EMULATED_USB_DEVICES,
+	MAINFRAME_MENU_ID_TOOLS_SCRIPTING,
+	MAINFRAME_MENU_ID_TOOLS_MEMORY_ENGINE,
 	// cpu
 	// cpu->timer speed
 	MAINFRAME_MENU_ID_TIMER_SPEED_1X = 20700,
@@ -200,6 +206,8 @@ EVT_MENU(MAINFRAME_MENU_ID_TOOLS_MEMORY_SEARCHER, MainWindow::OnToolsInput)
 EVT_MENU(MAINFRAME_MENU_ID_TOOLS_TITLE_MANAGER, MainWindow::OnToolsInput)
 EVT_MENU(MAINFRAME_MENU_ID_TOOLS_DOWNLOAD_MANAGER, MainWindow::OnToolsInput)
 EVT_MENU(MAINFRAME_MENU_ID_TOOLS_EMULATED_USB_DEVICES, MainWindow::OnToolsInput)
+EVT_MENU(MAINFRAME_MENU_ID_TOOLS_SCRIPTING, MainWindow::OnToolsInput)
+EVT_MENU(MAINFRAME_MENU_ID_TOOLS_MEMORY_ENGINE, MainWindow::OnToolsInput)
 // cpu menu
 EVT_MENU(MAINFRAME_MENU_ID_TIMER_SPEED_8X, MainWindow::OnDebugSetting)
 EVT_MENU(MAINFRAME_MENU_ID_TIMER_SPEED_4X, MainWindow::OnDebugSetting)
@@ -306,6 +314,11 @@ MainWindow::MainWindow()
 	g_window_info.window_main = initHandleContextFromWxWidgetsWindow(this);
 	g_mainFrame = this;
 	CafeSystem::SetImplementation(this);
+	Scripting::Initialize(ScriptingWindow::ScriptDirectory());
+	ScriptingWindow::AutoRunScripts();
+	for (const auto& script : LaunchSettings::GetPythonScripts())
+		Scripting::QueueStart(script);
+	m_scriptGui = std::make_unique<ScriptGuiManager>(this);
 
 	RecreateMenu();
 	SetClientSize(1280, 720);
@@ -1506,6 +1519,34 @@ void MainWindow::OnToolsInput(wxCommandEvent& event)
 	const auto id = event.GetId();
 	switch (id)
 	{
+	case MAINFRAME_MENU_ID_TOOLS_SCRIPTING:
+	{
+		if (!m_scriptingWindow)
+		{
+			m_scriptingWindow = new ScriptingWindow(this);
+			m_scriptingWindow->Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
+				m_scriptingWindow = nullptr;
+				event.Skip();
+			});
+		}
+		m_scriptingWindow->Show();
+		m_scriptingWindow->Raise();
+		break;
+	}
+	case MAINFRAME_MENU_ID_TOOLS_MEMORY_ENGINE:
+	{
+		if (!m_memoryEngineWindow)
+		{
+			m_memoryEngineWindow = new MemoryEngineWindow(this);
+			m_memoryEngineWindow->Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
+				m_memoryEngineWindow = nullptr;
+				event.Skip();
+			});
+		}
+		m_memoryEngineWindow->Show();
+		m_memoryEngineWindow->Raise();
+		break;
+	}
 	case MAINFRAME_MENU_ID_TOOLS_MEMORY_SEARCHER:
 	{
 		if (m_toolWindow)
@@ -2274,6 +2315,8 @@ void MainWindow::RecreateMenu()
 	wxMenu* toolsMenu = new wxMenu();
 	m_memorySearcherMenuItem = toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_MEMORY_SEARCHER, _("&Memory searcher"));
 	m_memorySearcherMenuItem->Enable(false);
+	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_MEMORY_ENGINE, _("Memory viewer and watches…"));
+	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_SCRIPTING, _("Python scripting…"))->Enable(Scripting::IsAvailable());
 	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_TITLE_MANAGER, _("&Title Manager"));
 	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_DOWNLOAD_MANAGER, _("&Download Manager"));
 	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_EMULATED_USB_DEVICES, _("&Emulated USB Devices"));
