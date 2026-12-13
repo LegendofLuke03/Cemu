@@ -2,7 +2,8 @@ name: Windows build with Python scripting
 
 # Builds Cemu for Windows with the embedded Python scripting and uploads a zip that runs on a PC without Python:
 # Cemu.exe, the Python DLLs, a "python" folder (Cemu uses it instead of an installed Python, see Scripting.cpp), the
-# scripts folder, gameProfiles and resources. Download it from the run's page (Actions tab, "Artifacts").
+# scripts folder, gameProfiles and resources. A build of main also replaces the "scripting-latest" release (the fork's
+# Releases page), so the newest build is always downloadable there without signing in.
 on:
   push:
     branches:
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write          # the scripting-latest release
   packages: write          # vcpkg keeps built libraries in the fork's GitHub packages, so later builds are faster
 
 env:
@@ -91,8 +92,25 @@ jobs:
         Get-ChildItem $out | Format-Table Name, Length
         exit 0
 
+    - name: Zip
+      shell: pwsh
+      run: |
+        Compress-Archive -Path package/Cemu-scripting -DestinationPath Cemu-scripting-windows-x64.zip
+
     - name: Upload
       uses: actions/upload-artifact@v6
       with:
         name: Cemu-scripting-windows-x64
         path: package/
+
+    - name: Publish the scripting-latest release
+      if: github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh release delete scripting-latest --yes --cleanup-tag || true
+        gh release create scripting-latest Cemu-scripting-windows-x64.zip \
+          --target "$GITHUB_SHA" \
+          --title "Cemu with Python scripting (Windows, latest build)" \
+          --notes "Built from ${GITHUB_SHA::8} on main. Unzip and run Cemu.exe: Python is included (the python folder), scripts are in the scripts folder (Tools > Python scripting). Replaced by every new build of main."
