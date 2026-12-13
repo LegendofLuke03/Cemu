@@ -1,4 +1,5 @@
 """botw.gamedata / botw.decode.GameFiles: the menu's data read from the running game (cemu.files), no dump needed."""
+import json
 import os
 import sys
 import tempfile
@@ -89,9 +90,11 @@ class BuilderTest(unittest.TestCase):
         self.assertFalse(gamedata.wanted(dict(self.info, running=False), out))
         self.assertFalse(gamedata.wanted(dict(self.info, title_id=0x0005000010143500), out))   # not BotW
         gamedata.write_stamp(out, dict(gamedata.stamp_of(self.info), complete=True))
-        self.assertTrue(gamedata.wanted(self.info, out))                       # usable, collision files still to do
+        self.assertFalse(gamedata.wanted(self.info, out))                      # complete is enough; collision is optional
+        self.assertTrue(gamedata.collision_pending(out))
         gamedata.write_stamp(out, dict(gamedata.stamp_of(self.info), complete=True, collision=True))
         self.assertFalse(gamedata.wanted(self.info, out))
+        self.assertFalse(gamedata.collision_pending(out))
         self.assertTrue(gamedata.wanted(dict(self.info, version=176), out))   # another version: build again
         gamedata.write_stamp(out, dict(gamedata.stamp_of(self.info), complete=False))
         self.assertTrue(gamedata.wanted(self.info, out))                       # half built
@@ -126,8 +129,72 @@ class BuilderTest(unittest.TestCase):
         self.assertEqual(calls, [(decode.game_layers(USA), out, False, True)])
         self.assertTrue(gamedata.is_complete(out))
         self.assertFalse(gamedata.wanted(self.info, out))
-        self.assertIn("next time it starts", builder.status())
+        self.assertIn("the menu loads it now", builder.status())
         self.assertIs(decode.LOG, print)
+
+    def test_pictures_usable(self):
+        out = self.folder.name
+        self.assertFalse(gamedata.pictures_usable(out))
+        with open(os.path.join(out, "pictures.json"), "w", encoding="utf-8") as stream:
+            json.dump({"icons": {f"I{i}": {} for i in range(100)},
+                       "maptex": {f"M{i}": {} for i in range(50)}}, stream)
+        self.assertTrue(gamedata.pictures_usable(out))
+        with open(os.path.join(out, "pictures.json"), "w", encoding="utf-8") as stream:
+            json.dump({"icons": {f"I{i}": {} for i in range(50)}, "maptex": {}}, stream)
+        self.assertFalse(gamedata.pictures_usable(out))
+
+    def test_complete_build_skips_offline_collision(self):
+        """A normal start finishes at complete= without decoding offline collision (avoids GIL hitches)."""
+        out, calls = self.folder.name, []
+
+        def fake_run(*_args, **_kwargs):
+            calls.append("run")
+            return True
+
+        def fake_collision(*_args, **_kwargs):
+            calls.append("collision")
+
+        builder = gamedata.Builder(out, FakeFiles({}), self.info)
+        real_run, real_collision = decode.run, decode.collision
+        decode.run, decode.collision = fake_run, fake_collision
+        try:
+            builder.start()
+            builder.thread.join(5)
+        finally:
+            decode.run, decode.collision = real_run, real_collision
+        self.assertEqual(builder.state, "done")
+        self.assertEqual(calls, ["run"])
+        self.assertTrue(gamedata.is_complete(out))
+        self.assertFalse(gamedata.read_stamp(out).get("collision"))
+        self.assertTrue(gamedata.collision_pending(out))
+
+    def test_only_collision_when_ensure_collision(self):
+        """ensure_collision() with pictures already good: collision only (no multi-minute re-decode)."""
+        out, calls = self.folder.name, []
+        gamedata.write_stamp(out, dict(gamedata.stamp_of(self.info), complete=True))
+        with open(os.path.join(out, "pictures.json"), "w", encoding="utf-8") as stream:
+            json.dump({"icons": {f"I{i}": {} for i in range(100)},
+                       "maptex": {f"M{i}": {} for i in range(50)}}, stream)
+
+        def fake_collision(game, folder, stop=None):
+            calls.append("collision")
+
+        def fake_run(*_args, **_kwargs):
+            calls.append("run")
+            return True
+
+        builder = gamedata.Builder(out, FakeFiles({}), self.info)
+        real_run, real_collision = decode.run, decode.collision
+        decode.run, decode.collision = fake_run, fake_collision
+        try:
+            self.assertTrue(builder.ensure_collision())
+            builder.thread.join(5)
+        finally:
+            decode.run, decode.collision = real_run, real_collision
+        self.assertEqual(builder.state, "done")
+        self.assertEqual(calls, ["collision"])
+        self.assertTrue(gamedata.is_complete(out))
+        self.assertTrue(gamedata.read_stamp(out).get("collision"))
 
     def test_stop(self):
         builder = gamedata.Builder(self.folder.name, FakeFiles({}), self.info)

@@ -317,7 +317,14 @@ class EventFlowPage(Grid):
                                   ("X", "Run entry now"), ("Plus", "Search"), (("ZL", "ZR"), "Page"),
                                   (("L", "R"), "Tab"), ("B", "Back")])
         if not flows:
-            self.draw_note(["No event flows yet: they are read from the running game (needs the evfl library: pip install evfl)"])
+            from . import gamedata
+            if gamedata.is_complete():
+                note = "No event flows in the game data (the decode step that reads .bfevfl may have been skipped)."
+            elif os.path.isfile(os.path.join(self.decode, "eventflows.json")):
+                note = "No event flows found in the game data yet."
+            else:
+                note = "No event flows yet: the game data is still being read from the running game."
+            self.draw_note([note])
             return
         self.index = min(self.index, len(flows) - 1)
         names = self.demo_names()

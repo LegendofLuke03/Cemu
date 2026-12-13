@@ -386,13 +386,15 @@ def pictures(game, index):
         say("compendium: skipped. Pillow, which reads the JPEG photos, is not installed for this Python:\n"
               f"  {sys.executable} -m pip install Pillow\n"
               f"  ({len(index.new['compendium'])} photos decoded by earlier runs are kept)")
-        return
-    for name, path in game.folder("UI/PictureBook", ".jpg").items():
-        source = game.read_path(path)
-        index.add("compendium", name, source, lambda: photo(Image, source))
-    index.report("compendium")
+        Image = None
+    if Image is not None:
+        for name, path in game.folder("UI/PictureBook", ".jpg").items():
+            source = game.read_path(path)
+            index.add("compendium", name, source, lambda: photo(Image, source))
+        index.report("compendium")
     # The game's map (UI/MapTex/MainField): 12 x 10 tiles of 1000 x 1000 units from (-5000, -5000), columns
     # A-K then Z, rows 0-9; MapTex2 is 200 px a tile, MapTex1 560 px. The plain tiles are the explored map.
+    # Map tiles do not need Pillow — do not skip them when compendium photos are unavailable.
     for name, path in game.folder("UI/MapTex/MainField", ".sbmaptex").items():
         level, _line, tile = name.partition("_")
         if level in ("MapTex1", "MapTex2") and re.fullmatch(r"[A-KZ]-\d", tile):
@@ -699,16 +701,29 @@ def flowchart_graph(flowchart):
     return {"entries": entries, "events": rows}
 
 
+def _evfl_search_paths(out):
+    """Folders that may hold the evfl package: vendored tree, or the bundled python/Lib/site-packages."""
+    prefixes = (sys.prefix, getattr(sys, "base_prefix", sys.prefix), getattr(sys, "exec_prefix", sys.prefix))
+    sites = []
+    for prefix in prefixes:
+        if not prefix:
+            continue
+        sites.append(os.path.join(prefix, "Lib", "site-packages"))
+        sites.append(os.path.join(prefix, "lib", f"python{sys.version_info[0]}.{sys.version_info[1]}",
+                                  "site-packages"))
+    return (EVFL, os.path.join(os.path.dirname(out.rstrip("/\\")), "evfl-master"), *sites)
+
+
 def eventflows(game, out):
     """decode/eventflows/<flow>.json from every Event/*.sbeventpack (needs the evfl library: tools/evfl-master, a
-    folder named evfl next to the data folder, or pip install evfl)."""
-    for folder in (EVFL, os.path.join(os.path.dirname(out.rstrip("/\\")), "evfl-master")):
+    folder named evfl next to the data folder, or the bundled python/Lib/site-packages copy)."""
+    for folder in _evfl_search_paths(out):
         if os.path.isdir(folder) and folder not in sys.path:
             sys.path.append(folder)
     try:
         import evfl
     except ImportError:
-        say(f"eventflows: skipped, the evfl library was not found (pip install evfl, or put evfl-master in {EVFL})")
+        say(f"eventflows: skipped, the evfl library was not found (bundled site-packages or {EVFL})")
         return
     seen, failed = {}, []
 

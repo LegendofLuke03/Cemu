@@ -187,7 +187,12 @@ class Ground:
             return None
         quarters = self.quarters_of(section)
         if not quarters:
-            self.problem = "no ground data yet (the collision part of the game data is built last)"
+            # Offline ground.z is optional; request it once when this panel is used (does not run on every start).
+            from . import gamedata
+            if gamedata.request_collision():
+                self.problem = "building ground data from the game (in the background)"
+            else:
+                self.problem = "no ground data yet (the collision part of the game data is built last)"
             self.last = None
             return None
         best = None

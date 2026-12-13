@@ -25,10 +25,11 @@ MAX_SPAN = 0x10000
 BYTES_PER_FRAME = 0x80000
 COALESCE = 90                   # frames: a change this soon after the last one of the same flag updates that row
 LOG_SIZE = 400
-LOAD_CHUNK = 800                # flags read a frame while the watcher loads a kind in the background
-STEP = 1500                     # flags a frame while their spans are built
+LOAD_CHUNK = 400                # flags read a frame while the watcher loads a kind in the background
+STEP = 800                      # flags a frame while their spans are built
 SPANS_PER_FRAME = 600
 RETRY = 300                     # frames before a kind that could not be read is tried again
+MIN_LOAD_CHUNK = 80             # after a TimeoutError, shrink toward this for the next attempt
 BUSY = 3                        # changes in a row after which a flag is left out of the feed
 VISIBLE = 17
 KIND_SETS = {"All kinds": tuple(kind[0] for kind in KINDS), "Bool only": ("bool",),
@@ -117,6 +118,7 @@ class FlagWatcher:
         self.queue, self.cursor, self.frame, self.status, self.flags = [], 0, 0, "", 0
         self.failed = {}                       # kind -> frame its loading last failed (no flags of that kind)
         self.building = None                   # (kind, rows, spans, generator) while a kind's spans are built
+        self.load_chunk = LOAD_CHUNK           # shrinks after TimeoutError; recovers after a clean step
         self.restore()
 
     # ------------------------------------------------------------------ settings
@@ -199,7 +201,14 @@ class FlagWatcher:
         loading = next((kind for kind in wanted if kind[0] not in self.page.lists
                         and frame - self.failed.get(kind[0], -RETRY) >= RETRY), None)
         if loading is not None:                           # one loading step a frame (the frame budget)
-            self.page.load_kind(loading, LOAD_CHUNK)
+            try:
+                self.page.load_kind(loading, self.load_chunk)
+            except TimeoutError:
+                # Budget already spent (often by a background builder holding the GIL). Smaller chunks next frame.
+                self.load_chunk = max(MIN_LOAD_CHUNK, self.load_chunk // 2)
+                self.status = f"loading {loading[0]} flags (slowing to {self.load_chunk}/frame)"
+                raise
+            self.load_chunk = min(LOAD_CHUNK, self.load_chunk + 40)
             progress = self.page.progress.get(loading[0], "")
             if loading[0] not in self.page.lists and not progress.startswith("Loading"):
                 # no such flags now: try again later (soon while the game data is not loaded yet: title screen)

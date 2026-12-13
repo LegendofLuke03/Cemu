@@ -60,14 +60,55 @@ def is_complete(path=None):
     return bool(stamp) and stamp.get("complete") is True
 
 
+def pictures_usable(path=None):
+    """True when pictures.json already has enough icons and map tiles for Inventory / Map.
+
+    Used to finish only the collision pass instead of re-decoding everything when a previous run left
+    complete=false (or wiped the stamp) but the picture files are already good."""
+    try:
+        with open(os.path.join(path or folder(), "pictures.json"), encoding="utf-8") as stream:
+            index = json.load(stream)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(index, dict):
+        return False
+    icons, maptex = index.get("icons") or {}, index.get("maptex") or {}
+    return isinstance(icons, dict) and len(icons) >= 100 and isinstance(maptex, dict) and len(maptex) >= 50
+
+
+def same_game(stamp, info):
+    """Whether stamp was built for this running title/version/rpx."""
+    return bool(stamp) and all(stamp.get(key) == value for key, value in stamp_of(info or {}).items())
+
+
 def wanted(info, path=None):
-    """True when the running game's data should be built: none yet, half built, or another version's."""
+    """True when the running game's data should be built: none yet, half built, or another version's.
+
+    Offline collision files (ground.z) are optional: World view Map collision reads live Havok instead. Building
+    those files in the background holds the GIL for seconds at a time and hitch the game; they are started only
+    via ensure_collision() when the ground panel needs them."""
     if not info or not info.get("running") or int(info.get("title_id", 0)) not in TITLE_IDS:
         return False
     stamp = read_stamp(path)
-    if not stamp or not stamp.get("complete") or not stamp.get("collision"):
-        return True                                # collision files are made last; a later run finishes them
+    if not stamp or not stamp.get("complete"):
+        return True
     return any(stamp.get(key) != value for key, value in stamp_of(info).items())
+
+
+def collision_pending(path=None):
+    """True when pictures/flags are complete but offline collision files were never finished."""
+    stamp = read_stamp(path)
+    return bool(stamp) and stamp.get("complete") is True and not stamp.get("collision")
+
+
+ACTIVE = []                                   # the menu's Builder, if any (for request_collision)
+
+
+def request_collision(info=None):
+    """Ask the menu's builder to finish offline collision files (ground panel). False if none pending."""
+    if not collision_pending() or not ACTIVE:
+        return False
+    return ACTIVE[0].ensure_collision(info)
 
 
 class Builder:
@@ -78,9 +119,12 @@ class Builder:
         self.files, self.info = files, info
         self.thread, self.state, self.lines, self.error = None, "idle", [], None
         self.started = self.finished = None
+        self.include_collision = False            # True only from ensure_collision(); not on every menu start
         self.cancel = threading.Event()
         self.idle = threading.Event()             # set between the menu's frames: the builder works only then
         self.idle.set()
+        if self not in ACTIVE:
+            ACTIVE[:] = [self]
 
     # ------------------------------------------------------------------ control
     def available(self):
@@ -102,6 +146,15 @@ class Builder:
         self.thread = threading.Thread(target=self.work, name="botw game data", daemon=True)
         self.thread.start()
         return True
+
+    def ensure_collision(self, info=None):
+        """Finish offline collision files (ground.z) in the background when the ground panel needs them."""
+        if not collision_pending(self.out):
+            return False
+        if info is not None:
+            self.info = info
+        self.include_collision = True
+        return self.start()
 
     def stop(self):
         """Give up (the pictures continue from where they were next time)."""
@@ -152,18 +205,23 @@ class Builder:
             files = self.files or _cemu_files()
             os.makedirs(self.out, exist_ok=True)
             previous = read_stamp(self.out) or {}
-            # Pictures/flags already complete, only collision left: finish that without clearing complete=
-            # (clearing it made a mid-build script restart treat flag names as missing and freeze a partial
-            # pictures.json until the next start).
-            only_collision = (previous.get("complete") is True and not previous.get("collision")
-                              and all(previous.get(key) == value for key, value in stamp_of(self.info or {}).items()))
+            # Pictures/flags already complete (or pictures.json already usable), only offline collision left —
+            # and the caller asked for it (ensure_collision). Never clear complete= for that path.
+            only_collision = (self.include_collision and not previous.get("collision")
+                              and same_game(previous, self.info)
+                              and (previous.get("complete") is True or pictures_usable(self.out)))
             game = decode.Dump(files=decode.GameFiles(files),
                                layers=decode.game_layers(int((self.info or {}).get("title_id", 0))))
             decode.LOG = self.say                  # decode.py's progress lines go to the script output
             finished = True
+            stamp = dict(previous)
             try:
                 if only_collision:
-                    stamp = dict(previous)
+                    stamp.update(stamp_of(self.info or {}))
+                    if stamp.get("complete") is not True:
+                        stamp["complete"] = True
+                        stamp["built"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                        write_stamp(self.out, stamp)
                     self.state = "collision"
                     self.say("finishing collision files")
                     decode.collision(game, self.out, self.check)
@@ -172,24 +230,28 @@ class Builder:
                     write_stamp(self.out, stamp)
                     parts = type("Parts", (), {part: part != "collision" for part in decode.PARTS})()
                     finished = decode.run(game, self.out, parts, stop=self.check)
-                    if finished:                   # usable from here on; the collision files come last
+                    if finished:                   # usable from here on; offline collision is optional
                         stamp["complete"] = True
                         stamp["built"] = time.strftime("%Y-%m-%d %H:%M:%S")
                         write_stamp(self.out, stamp)
-                        self.state = "collision"
-                        decode.collision(game, self.out, self.check)
+                        if self.include_collision:
+                            self.state = "collision"
+                            self.say("finishing collision files")
+                            decode.collision(game, self.out, self.check)
             finally:
                 decode.LOG = print
             if not finished or self.cancel.is_set():
                 self.state = "stopped"
                 return
-            stamp["collision"] = True
-            write_stamp(self.out, stamp)
+            if self.include_collision or only_collision:
+                stamp["collision"] = True
+                write_stamp(self.out, stamp)
             self.state = "done"
         except Exception as problem:                                    # noqa: BLE001 - shown in the menu
             self.state, self.error = "failed", f"{type(problem).__name__}: {problem}"
             self.say(self.error)
         finally:
+            self.include_collision = False
             sys.setswitchinterval(old_interval)
             self.finished = time.monotonic()
 
