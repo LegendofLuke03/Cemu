@@ -60,6 +60,27 @@ def is_complete(path=None):
     return bool(stamp) and stamp.get("complete") is True
 
 
+def pictures_usable(path=None):
+    """True when pictures.json already has enough icons and map tiles for Inventory / Map.
+
+    Used to finish only the collision pass instead of re-decoding everything when a previous run left
+    complete=false (or wiped the stamp) but the picture files are already good."""
+    try:
+        with open(os.path.join(path or folder(), "pictures.json"), encoding="utf-8") as stream:
+            index = json.load(stream)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(index, dict):
+        return False
+    icons, maptex = index.get("icons") or {}, index.get("maptex") or {}
+    return isinstance(icons, dict) and len(icons) >= 100 and isinstance(maptex, dict) and len(maptex) >= 50
+
+
+def same_game(stamp, info):
+    """Whether stamp was built for this running title/version/rpx."""
+    return bool(stamp) and all(stamp.get(key) == value for key, value in stamp_of(info or {}).items())
+
+
 def wanted(info, path=None):
     """True when the running game's data should be built: none yet, half built, or another version's."""
     if not info or not info.get("running") or int(info.get("title_id", 0)) not in TITLE_IDS:
@@ -152,11 +173,12 @@ class Builder:
             files = self.files or _cemu_files()
             os.makedirs(self.out, exist_ok=True)
             previous = read_stamp(self.out) or {}
-            # Pictures/flags already complete, only collision left: finish that without clearing complete=
-            # (clearing it made a mid-build script restart treat flag names as missing and freeze a partial
-            # pictures.json until the next start).
-            only_collision = (previous.get("complete") is True and not previous.get("collision")
-                              and all(previous.get(key) == value for key, value in stamp_of(self.info or {}).items()))
+            # Pictures/flags already complete (or pictures.json already usable), only collision left: finish
+            # that without clearing complete= (clearing it made a mid-build script restart treat flag names as
+            # missing and freeze a partial pictures.json until the next start — and forced a multi-minute
+            # full re-decode even when Inventory/Map icons were already on disk).
+            only_collision = (not previous.get("collision") and same_game(previous, self.info)
+                              and (previous.get("complete") is True or pictures_usable(self.out)))
             game = decode.Dump(files=decode.GameFiles(files),
                                layers=decode.game_layers(int((self.info or {}).get("title_id", 0))))
             decode.LOG = self.say                  # decode.py's progress lines go to the script output
@@ -164,6 +186,11 @@ class Builder:
             try:
                 if only_collision:
                     stamp = dict(previous)
+                    stamp.update(stamp_of(self.info or {}))
+                    if stamp.get("complete") is not True:
+                        stamp["complete"] = True
+                        stamp["built"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                        write_stamp(self.out, stamp)
                     self.state = "collision"
                     self.say("finishing collision files")
                     decode.collision(game, self.out, self.check)
