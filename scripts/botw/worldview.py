@@ -1428,8 +1428,18 @@ class WorldView:
                tuple(sorted(self.types_on.items())), self.isolated, self.behind_terrain, self.shrine_radius,
                self.elevator_unload, self.loaded_check, self.loaded_only, self.fill_shrines)
         started = time.perf_counter()
-        self.load_collision(force)
-        self.lap("objects (load): collision", started)
+        if self.collision or not self.behind_terrain:
+            self.load_collision(force)
+            self.lap("objects (load): collision", started)
+        elif self.collision_building is not None or getattr(self, "static_key", None) is not None:
+            # Map collision just switched off: drop in-flight rebuilds / uploads; do not keep decoding.
+            self.collision_building = None
+            self.static_key = self.terrain_key = None
+            empty = array("f")
+            for group in (GROUP_MESH, GROUP_COLLIDERS, GROUP_TERRAIN):
+                if group in SHOWING:
+                    upload(group, empty, array("I", [0xFFFFFFFF]), lines=True)
+            self.lap("objects (load): collision off", started)
         if key == self.loaded_key:
             return
         started = time.perf_counter()
@@ -2283,9 +2293,19 @@ class WorldView:
         if self.wants_live:
             self.update_live(position)
         start = time.perf_counter()
-        if self.objects_needed and (self.collision or not self.behind_terrain):
+        # Live Havok decode/upload only when Map collision is on, or when "show through terrain" is off (occluder).
+        # Defaults: collision off + behind_terrain on → no live collision work (offline gamedata collision files are
+        # separate and must not run automatically either — they hitch the GIL every few seconds).
+        need_live_collision = self.collision or (self.objects_needed and not self.behind_terrain)
+        if need_live_collision:
             self.step_live_static(position)
             start = self.lap("static collision (memory)", start)
+        elif self.live_static is not None or self.collision_building is not None:
+            self.collision_building = None
+            if not self.collision:
+                self.live_static = None
+                self.live_terrain = None
+                self.static_key = self.terrain_key = None
         if self.objects_needed:
             self.load(position)
             self.step_build()
