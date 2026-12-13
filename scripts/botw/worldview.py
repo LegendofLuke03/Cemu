@@ -347,11 +347,14 @@ def game_projection_shape(angle_address, known=None, low=0.3, exact=False):
 # Collision draw distance: the map collision and actor collider groups are drawn only inside the game camera's view
 # frustum, up to DRAW["distance"] m in front of it (Cemu skips whole chunks of 64 primitives outside it each frame;
 # a Cemu build without per-group max_distance draws them up to the camera's max_distance as before).
-DRAW = {"distance": 300.0, "supported": True, "occluder": True}
+DRAW = {"distance": 300.0, "supported": True, "occluder": True, "set_distance": True}
 LAST_UPLOAD = {}               # collision group -> (positions, colors, lines, on_top, options): re-sent on a new distance
+DISTANCE_DIRTY = set()         # DRAW_GROUPS that still need their max_distance refreshed (one group a frame)
 MAX_PRIMITIVES = 2000000       # Cemu's limit for a mesh group and for the occluder (triangles)
+CAMERA_DISTANCE_CAP = 12000.0  # mesh_camera depth cull; object Radius may be larger for selection only
 BROKEN = set()                 # mesh groups already reported with a partial primitive
 SHOWING = set()                # mesh groups whose last upload had something in it (WorldView.sweep clears them)
+COLLISION_BUILD_BUDGET = 0.008 # seconds of merge+upload work a frame (script watchdog is 250 ms)
 
 
 def upload(group, positions, colors, lines=False, on_top=False, **options):
@@ -382,31 +385,81 @@ def upload(group, positions, colors, lines=False, on_top=False, **options):
         positions = positions[:per * MAX_PRIMITIVES]
     if group in DRAW_GROUPS:
         LAST_UPLOAD[group] = (positions, colors, lines, on_top, dict(options)) if len(positions) else None
+        DISTANCE_DIRTY.discard(group)
         if DRAW["supported"]:
             try:
                 overlay.mesh(group, positions, colors, lines=lines, on_top=on_top, max_distance=DRAW["distance"],
                              **options)
             except TypeError:                         # an older Cemu: no per-group draw distance
                 DRAW["supported"] = False
+            except ValueError as problem:             # e.g. bad max_distance / primitive limit
+                if (group, "upload") not in BROKEN:
+                    BROKEN.add((group, "upload"))
+                    print(f"botw_menu: world view mesh group {group}: {problem}")
+                return
             else:
                 options = None
     if options is not None:
-        overlay.mesh(group, positions, colors, lines=lines, on_top=on_top, **options)
+        try:
+            overlay.mesh(group, positions, colors, lines=lines, on_top=on_top, **options)
+        except ValueError as problem:
+            if (group, "upload") not in BROKEN:
+                BROKEN.add((group, "upload"))
+                print(f"botw_menu: world view mesh group {group}: {problem}")
+            return
     if len(positions):
         SHOWING.add(group)
     else:
         SHOWING.discard(group)
 
 
+def _finite_distance(distance, fallback=300.0):
+    try:
+        value = float(distance)
+    except (TypeError, ValueError):
+        return fallback
+    return value if math.isfinite(value) and value >= 0.0 else fallback
+
+
 def set_draw_distance(distance):
-    """A new collision draw distance: the collision groups go up again with it (only when it changed)."""
+    """A new collision draw distance. Prefer a cheap native distance update; otherwise refresh one cached group
+    per frame so enabling Map collision never re-uploads every mesh in one go (that hit the 250 ms script limit)."""
+    distance = _finite_distance(distance, DRAW["distance"])
     if distance == DRAW["distance"]:
         return
     DRAW["distance"] = distance
-    for group, last in list(LAST_UPLOAD.items()):
-        if last is not None:
-            positions, colors, lines, on_top, options = last
-            upload(group, positions, colors, lines=lines, on_top=on_top, **options)
+    if not DRAW["supported"]:
+        return
+    setter = getattr(overlay, "mesh_set_distance", None)
+    if DRAW["set_distance"] and callable(setter):
+        try:
+            for group, last in list(LAST_UPLOAD.items()):
+                if last is not None:
+                    setter(group, distance)
+            DISTANCE_DIRTY.clear()
+            return
+        except TypeError:
+            DRAW["set_distance"] = False
+        except ValueError as problem:
+            print(f"botw_menu: collision draw distance {distance}: {problem}")
+            return
+    DISTANCE_DIRTY.update(group for group, last in LAST_UPLOAD.items() if last is not None)
+
+
+def flush_draw_distance(budget=0.006):
+    """Re-upload at most a few DRAW_GROUPS with the current draw distance (fallback when mesh_set_distance is missing)."""
+    if not DISTANCE_DIRTY:
+        return
+    ends = time.perf_counter() + budget
+    for group in list(DISTANCE_DIRTY):
+        last = LAST_UPLOAD.get(group)
+        DISTANCE_DIRTY.discard(group)
+        if last is None:
+            continue
+        positions, colors, lines, on_top, options = last
+        upload(group, positions, colors, lines=lines, on_top=on_top, **options)
+        if time.perf_counter() >= ends:
+            break
 
 
 def clear_groups(groups):
@@ -940,6 +993,7 @@ class WorldView:
         self.live_static = None                # botw.livecollision.LiveStatic while it is in use
         self.live_quarters = None              # the quarters it reads (MainField: within 250 m of Link)
         self.live_terrain = None               # botw.livecollision.LiveTerrain: the ground heightfield around Link
+        self.collision_building = None         # generator: amortised map-collision mesh rebuild
         self.origins = False
         self.labels = True
         self.areas = False
@@ -1145,7 +1199,7 @@ class WorldView:
         clear_groups(SHOWING - self.wanted_groups())
 
     # ------------------------------------------------------------------ data
-    def step_live_static(self, position, budget=0.004):
+    def step_live_static(self, position, budget=None):
         """A few milliseconds of decoding the loaded static collision (MainField: the quarters within 250 m of Link,
         so the drawing does not stop at a section's edge; shrines and dungeons: all of it)."""
         from .livecollision import KEEP, LiveStatic, LiveTerrain, quarters_near
@@ -1157,6 +1211,10 @@ class WorldView:
             keep = quarters_near(position[0], position[2], KEEP)
         else:
             self.live_quarters = keep = None
+        # Catch up faster while Map collision is on and bodies are still pending; stay light once idle.
+        if budget is None:
+            busy = self.live_static.busy or self.collision_building is not None
+            budget = 0.010 if (self.collision and busy) else 0.004
         self.live_static.step(self.live_quarters, budget, keep)
         if field and (self.collision or not self.behind_terrain):     # the ground heightfield (guest calls)
             if self.live_terrain is None:
@@ -1173,6 +1231,8 @@ class WorldView:
         self.loaded_key = None
         self.legend = []
         self.problem = ""
+        self.collision_building = None
+        self.static_key = self.terrain_key = None
 
     def live_static_progress(self):
         """'12 / 28 bodies' while the live static collision is being read, '' otherwise (and the terrain materials
@@ -1442,11 +1502,92 @@ class WorldView:
             colors = self.line_colors(colors)
         return values, colors
 
+    def _finish_collision_legend(self, on, started):
+        parts = getattr(self, "occluder_parts", {})
+        # Only build/upload the occluder when something is actually hidden behind terrain; otherwise this was a
+        # full ChunkBounds pass for geometry that mesh_camera never used (behind_terrain on).
+        if hasattr(overlay, "mesh_occluder"):
+            occluder = array("f")
+            if on and not self.behind_terrain:
+                occluder.extend(parts.get("heightmap", ()))
+                occluder.extend(parts.get("ground", ()))
+                del occluder[min(len(occluder) - len(occluder) % 9, 9 * MAX_PRIMITIVES):]
+            overlay.mesh_occluder(occluder)
+        counts = {}
+        for part in (getattr(self, "static_counts", {}), getattr(self, "terrain_counts", {}) if TERRAIN["own"] else {}):
+            for label, (color, n) in part.items():
+                counts.setdefault(label, [color, 0])[1] += n
+        self.legend = sorted(((label, color, n) for label, (color, n) in counts.items()),
+                             key=lambda row: (-row[2], row[0]))
+        if on and not getattr(self, "static_any", False) and not getattr(self, "terrain_any", False):
+            self.problem = COLLISION_PROBLEMS[0 if self.live_static is not None and self.live_static.busy else 1]
+        elif self.problem in COLLISION_PROBLEMS:
+            self.problem = ""
+        self.lap("collision: occluder + legend", started)
+
+    def _rebuild_static_collision(self, on):
+        """Merge + colour + upload static collision in small steps so toggling Map collision cannot burn 250 ms."""
+        started = time.perf_counter()
+        ends = started + COLLISION_BUILD_BUDGET
+        groups = self.static_groups() if on else {}
+        if time.perf_counter() > ends:
+            yield
+            ends = time.perf_counter() + COLLISION_BUILD_BUDGET
+        if not TERRAIN["own"]:
+            groups.update(self.terrain_groups() if on else {})
+        surfaces, others, occluder = self.split_collision(groups)
+        if time.perf_counter() > ends:
+            yield
+            ends = time.perf_counter() + COLLISION_BUILD_BUDGET
+        counts = {}
+        mesh, mesh_colors = self.coloured(surfaces, counts)
+        if time.perf_counter() > ends:
+            yield
+            ends = time.perf_counter() + COLLISION_BUILD_BUDGET
+        other, other_colors = self.coloured(others, counts)
+        if time.perf_counter() > ends:
+            yield
+            ends = time.perf_counter() + COLLISION_BUILD_BUDGET
+        upload(GROUP_MESH, mesh, mesh_colors if mesh else array("I", [COLLISION_COLORS["hkpBvCompressedMeshShape"]]),
+               lines=not self.collision_filled)
+        if time.perf_counter() > ends:
+            yield
+            ends = time.perf_counter() + COLLISION_BUILD_BUDGET
+        upload(GROUP_COLLIDERS, other, other_colors if other else array("I", [COLLISION_COLORS["hkpCapsuleShape"]]),
+               lines=not self.collision_filled)
+        self.static_counts, self.static_any = counts, bool(groups)
+        self.occluder_parts = dict(getattr(self, "occluder_parts", {}), ground=occluder["ground"])
+        if not TERRAIN["own"]:
+            self.occluder_parts["heightmap"] = occluder["heightmap"]
+        self.lap("collision: static rebuild", started)
+        self._finish_collision_legend(on, time.perf_counter())
+
+    def _rebuild_terrain_collision(self, on):
+        started = time.perf_counter()
+        groups = self.terrain_groups() if on else {}
+        surfaces, _others, occluder = self.split_collision(groups)
+        counts = {}
+        mesh, mesh_colors = self.coloured(surfaces, counts)
+        try:
+            upload(GROUP_TERRAIN, mesh, mesh_colors if mesh else array("I", [COLLISION_COLORS["TerrainHeightField"]]),
+                   lines=not self.collision_filled)
+        except ValueError:                      # an older Cemu: 12 mesh groups; the terrain joins GROUP_MESH
+            TERRAIN["own"] = False
+            LAST_UPLOAD.pop(GROUP_TERRAIN, None)
+            self.static_key = self.terrain_key = None
+            self.collision_building = None
+            return
+        self.terrain_counts, self.terrain_any = counts, bool(groups)
+        self.occluder_parts = dict(getattr(self, "occluder_parts", {}), heightmap=occluder["heightmap"])
+        self.lap("collision: terrain rebuild", started)
+        self._finish_collision_legend(on, time.perf_counter())
+
     def load_collision(self, force=False):
         """The map collision's switched-on parts and shape kinds in their colours: surfaces (meshes) in GROUP_MESH,
         the other shapes in GROUP_COLLIDERS, the terrain heightmap and water in GROUP_TERRAIN; the ground (meshes of
         the ground layer and the heightmap) is the occluder when lines behind the terrain are hidden. Each part is
-        built and uploaded only when it changed."""
+        built and uploaded only when it changed, spread across frames so enabling Map collision cannot freeze the
+        script (the old path rebuilt ~250 ms of triangles in one frame)."""
         on = self.collision or not self.behind_terrain
         style = (self.collision, self.collision_colors, tuple(sorted(self.collision_parts.items())),
                  tuple(sorted(self.collision_shapes.items())), self.collision_filled, self.behind_terrain, on)
@@ -1456,70 +1597,39 @@ class WorldView:
         terrain_key = (style, terrain_version) if TERRAIN["own"] else None
         if force:
             self.static_key = self.terrain_key = None
-        dirty = False
-        started = time.perf_counter()
+            self.collision_building = None
+        if self.collision_building is not None:
+            if static_key != getattr(self, "static_key", None):
+                self.collision_building = None          # version/style changed mid-build: start over
+            else:
+                try:
+                    next(self.collision_building)
+                    return None                        # still working
+                except StopIteration:
+                    self.collision_building = None     # fall through: terrain may need a rebuild too
         if static_key != getattr(self, "static_key", None):
-            self.static_key, dirty = static_key, True
-            groups = self.static_groups() if on else {}
-            if not TERRAIN["own"]:
-                groups.update(self.terrain_groups() if on else {})
-            surfaces, others, occluder = self.split_collision(groups)
-            counts = {}
-            mesh, mesh_colors = self.coloured(surfaces, counts)
-            other, other_colors = self.coloured(others, counts)
-            upload(GROUP_MESH, mesh, mesh_colors if mesh else array("I", [COLLISION_COLORS["hkpBvCompressedMeshShape"]]),
-                   lines=not self.collision_filled)
-            upload(GROUP_COLLIDERS, other, other_colors if other else array("I", [COLLISION_COLORS["hkpCapsuleShape"]]),
-                   lines=not self.collision_filled)
-            self.static_counts, self.static_any = counts, bool(groups)
-            self.occluder_parts = dict(getattr(self, "occluder_parts", {}), ground=occluder["ground"])
-            if not TERRAIN["own"]:
-                self.occluder_parts["heightmap"] = occluder["heightmap"]
-            started = self.lap("collision: static rebuild", started)
-        if TERRAIN["own"] and terrain_key != getattr(self, "terrain_key", None):
-            self.terrain_key, dirty = terrain_key, True
-            groups = self.terrain_groups() if on else {}
-            surfaces, _others, occluder = self.split_collision(groups)
-            counts = {}
-            mesh, mesh_colors = self.coloured(surfaces, counts)
+            self.static_key = static_key
+            self.collision_building = self._rebuild_static_collision(on)
             try:
-                upload(GROUP_TERRAIN, mesh, mesh_colors if mesh else array("I", [COLLISION_COLORS["TerrainHeightField"]]),
-                       lines=not self.collision_filled)
-            except ValueError:                      # an older Cemu: 12 mesh groups; the terrain joins GROUP_MESH
-                TERRAIN["own"] = False
-                LAST_UPLOAD.pop(GROUP_TERRAIN, None)
-                self.static_key = self.terrain_key = None
+                next(self.collision_building)
+                return None
+            except StopIteration:
+                self.collision_building = None
+        if TERRAIN["own"] and terrain_key != getattr(self, "terrain_key", None):
+            self.terrain_key = terrain_key
+            self._rebuild_terrain_collision(on)
+            if not TERRAIN["own"]:
                 return self.load_collision()
-            self.terrain_counts, self.terrain_any = counts, bool(groups)
-            self.occluder_parts = dict(getattr(self, "occluder_parts", {}), heightmap=occluder["heightmap"])
-            started = self.lap("collision: terrain rebuild", started)
-        if not dirty:
-            return None
-        parts = getattr(self, "occluder_parts", {})
-        if hasattr(overlay, "mesh_occluder"):
-            occluder = array("f")
-            if on:
-                occluder.extend(parts.get("heightmap", ()))             # the heightmap first
-                occluder.extend(parts.get("ground", ()))
-                del occluder[min(len(occluder) - len(occluder) % 9, 9 * MAX_PRIMITIVES):]   # Cemu's limit
-            overlay.mesh_occluder(occluder)
-        counts = {}
-        for part in (getattr(self, "static_counts", {}), getattr(self, "terrain_counts", {}) if TERRAIN["own"] else {}):
-            for label, (color, n) in part.items():
-                counts.setdefault(label, [color, 0])[1] += n
-        self.legend = sorted(((label, color, n) for label, (color, n) in counts.items()), key=lambda row: (-row[2], row[0]))
-        if on and not getattr(self, "static_any", False) and not getattr(self, "terrain_any", False):
-            self.problem = COLLISION_PROBLEMS[0 if self.live_static is not None and self.live_static.busy else 1]
-        elif self.problem in COLLISION_PROBLEMS:
-            self.problem = ""
-        self.lap("collision: occluder + legend", started)
         return None
 
     def build_origins(self, shown, budget=0.006):
         """Origin markers, a few milliseconds of work per frame (thousands at once would cost the script's frame
         budget: Cemu stops a script that runs 250 ms or a million trace events in one frame)."""
+        if self.collision and (self.collision_building is not None
+                               or (self.live_static is not None and self.live_static.busy)):
+            budget = min(budget, 0.003)
         origins, spans = array("f"), []
-        simple = len(shown) > 800
+        simple = len(shown) > 800 or (self.collision and self.collision_building is not None)
         rows = shown[:2500]
         index, ends = 0, time.perf_counter() + budget
         while index < len(rows):
@@ -1913,16 +2023,20 @@ class WorldView:
                 self.loaded_hashes = loaded
                 if getattr(self, "origin_spans", None) is not None and self.building is None:
                     self.colour_origins()
+        # While map collision is catching up, keep live lists smaller so Windows stays under the script budget.
+        busy = self.collision and (self.collision_building is not None
+                                   or (self.live_static is not None and self.live_static.busy))
+        live_cap, collider_cap = (96, 24) if busy else (160, 48)
         near = self.live.near(position, self.radius, 300) if (self.live_actors or self.live_colliders) else []
         near = [item for item in near if item.name not in HIDDEN_ACTORS]
         if self.focused_live is not None or self.isolated_live is not None or self.isolated is not None:
             near = [item for item in near if self.live_shown(item)]
         self.live_near = near
         if self.live_actors and self.frames % 2 == 1:
-            self.live.track(near[:160])                   # moving actors: positions every other frame
+            self.live.track(near[:live_cap])                   # moving actors: positions every other frame
             lines, colors = array("f"), array("I")
             origins = self.origins and self.any_type
-            for item in near[:160]:
+            for item in near[:live_cap]:
                 x, y, z = item.position
                 color = TYPE_COLOR[origin_type(item.name)] if item.name else 0xFFB0A898
                 row = self.by_hash.get(item.hash) if (origins and item.hash) else None
@@ -1944,8 +2058,8 @@ class WorldView:
             roles = None if all(self.live_roles.values()) else {k for k, on in self.live_roles.items() if on}
             fill = (array("f"), array("I")) if self.fill_colliders else None
             reach = (getattr(self, "eye", None), self.draw_distance) if fill is not None and DRAW["supported"] else None
-            self.live_kinds = self.live.collider_lines(near[:48], lines, colors, roles, self.colliders_by_shape, fill,
-                                                       fill_reach=reach)
+            self.live_kinds = self.live.collider_lines(near[:collider_cap], lines, colors, roles,
+                                                       self.colliders_by_shape, fill, fill_reach=reach)
             if fill is not None or getattr(self, "live_fill", None):
                 self.live_fill = fill
                 self.upload_fill()
@@ -2164,6 +2278,8 @@ class WorldView:
         proj = self.game_projection(camera)
         self.eye = eye_of(view)
         begin = time.perf_counter()
+        # Apply draw distance before collision uploads this frame (cheap mesh_set_distance when available).
+        set_draw_distance(self.draw_distance)
         if self.wants_live:
             self.update_live(position)
         start = time.perf_counter()
@@ -2193,8 +2309,11 @@ class WorldView:
                 self.upload_discs()
         self.ground_drawn = wanted
         start = self.lap("areas + points + grounds", start)
-        set_draw_distance(self.draw_distance)
-        camera = dict(fill_opacity=self.opacity * 0.5, line_opacity=self.opacity, max_distance=max(self.radius, 2800.0),
+        flush_draw_distance(0.004)
+        # Object Radius can be huge (selection); camera depth cull stays capped so Windows projection stays cheap.
+        camera_distance = max(_finite_distance(self.draw_distance, 300.0),
+                              min(_finite_distance(self.radius, 2800.0), CAMERA_DISTANCE_CAP), 2800.0)
+        camera = dict(fill_opacity=self.opacity * 0.5, line_opacity=self.opacity, max_distance=camera_distance,
                       line_thickness=1.0, max_triangles=self.triangle_budget(), occlude=not self.behind_terrain)
         flat = [v for row in view for v in row]
         if DRAW["occluder"]:          # the terrain hides lines only up to the collision draw distance (cheaper)

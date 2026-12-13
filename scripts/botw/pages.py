@@ -1996,12 +1996,13 @@ class WorldViewPage(Grid):
             forms.Number("Radius", lambda: v.radius, lambda x: setattr(v, "radius", x), 20.0, 1000000.0, 10.0, 10.0,
                          note="Object visibility radius in meters; increase for more objects, decrease for better "
                               "performance"),
-            forms.Number("Collision draw distance", lambda: v.draw_distance, lambda x: setattr(v, "draw_distance", x),
-                         20.0, 5000.0, 10.0, 50.0,
+            forms.Number("Collision draw distance", lambda: v.draw_distance,
+                         lambda x: setattr(v, "draw_distance", max(20.0, min(12000.0, float(x)))),
+                         20.0, 12000.0, 10.0, 50.0,
                          note="Map collision and actor colliders are drawn only where the game camera looks, up to "
-                              "this many metres in front of it; lower it for more speed. Filled map collision "
-                              "is drawn to the same distance while it fits Cemu's 200,000 filled triangles: if the "
-                              "fill stops short of the lines, lower it"
+                              "this many metres in front of it; lower it for more speed (300–800 is typical). "
+                              "Filled map collision shares Cemu's 200,000 filled-triangle budget: if the fill "
+                              "stops short of the lines, lower this"
                               + ("" if DRAW["supported"] else " (needs a newer Cemu build: drawn to Radius now)"))]
         fields += [forms.Number("Opacity", lambda: round(v.opacity, 2), lambda x: setattr(v, "opacity", x),
                                 0.1, 1.0, 0.05, 4.0),

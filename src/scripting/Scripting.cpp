@@ -1818,6 +1818,33 @@ PyObject* MeshSet(PyObject*, PyObject* args)
 	Py_RETURN_NONE;
 }
 
+// overlay.mesh_set_distance(group, max_distance): change a group's draw distance without re-uploading geometry.
+PyObject* MeshSetDistance(PyObject*, PyObject* args)
+{
+	if (!RequireExecution())
+		return nullptr;
+	int group;
+	float maxDistance = 0.0f;
+	if (!PyArg_ParseTuple(args, "if", &group, &maxDistance))
+		return nullptr;
+	if (group < 0 || group >= static_cast<int>(kMeshGroups))
+	{
+		PyErr_SetString(PyExc_ValueError, "Mesh group must be from 0 to 15");
+		return nullptr;
+	}
+	if (std::isnan(maxDistance))
+	{
+		PyErr_SetString(PyExc_ValueError, "Mesh max_distance must be a number (0 = the camera's)");
+		return nullptr;
+	}
+	maxDistance = std::max(0.0f, maxDistance);
+	UpdateMesh(t_scriptId, [&](MeshScene& scene) {
+		if (scene.groups[group])
+			scene.groups[group]->maxDistance = maxDistance;
+	});
+	Py_RETURN_NONE;
+}
+
 bool FloatSequence(PyObject* value, float* output, size_t count, const char* message)
 {
 	PyObject* items = PySequence_Fast(value, message);
@@ -2532,6 +2559,7 @@ PyMethodDef s_methods[] = {
 	{"_overlay_capture_mouse", OverlayCaptureMouse, METH_O, nullptr},
 	{"_hook_remove_owner", HookRemoveOwner, METH_O, nullptr},
 	{"mesh_set", MeshSet, METH_VARARGS, nullptr},
+	{"mesh_set_distance", MeshSetDistance, METH_VARARGS, nullptr},
 	{"mesh_camera", MeshCamera, METH_VARARGS, nullptr},
 	{"mesh_clear", MeshClear, METH_NOARGS, nullptr},
 	{"mesh_stats", MeshStats, METH_NOARGS, nullptr},
