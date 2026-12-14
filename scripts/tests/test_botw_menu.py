@@ -3479,6 +3479,9 @@ class LiveActors(Host):
         parked = entity(sets + 0x800, "ClimbEndCheck", world=0, position=(500.0, 0.0, 0.0), user=user)
         new = entity(sets + 0xC00, "GlideOnlyThing", user=user)          # Link's but not in the file: still his
         entity(sets + 0xE00, "Area", user=other_user)                    # reached, not his: left out
+        # ExtendEmitterSensor is Havok-named but not in Player_Link.bphysics; keep by name even with a foreign owner.
+        # Past Area (+0xE00) and its shape (+0x200): leave a gap so the entity block is not overwritten.
+        emitter = entity(sets + 0x1400, "ExtendEmitterSensor", position=(10.0, 22.0, 30.0), user=other_user)
         standing = entity(cc + 0x400, "CCFixedBody", kind=5, world=0, half=(0.33, 0.87, 0.33))
         crouching = entity(cc + 0x800, "CCFixedBody", kind=5, world=0, half=(0.33, 0.52, 0.33))
         climbing = entity(cc + 0xC00, "CCFixedBody", kind=5, world=0, half=(0.33, 0.62, 0.33))
@@ -3499,20 +3502,23 @@ class LiveActors(Host):
         self.assertEqual(groups.get(body), "normal")
         self.assertEqual(groups.get(parked), "normal")
         self.assertEqual(groups.get(new), "normal")
-        self.assertEqual(sum(1 for g in groups.values() if g == "normal"), 3)         # not the Area
+        self.assertEqual(groups.get(emitter), "normal")
+        self.assertEqual({n for e, (g, n) in physics.bodies.items() if e == emitter}, {"ExtendEmitterSensor"})
+        self.assertEqual(sum(1 for g in groups.values() if g == "normal"), 4)         # not the Area
         self.assertEqual({e for e, g in groups.items() if g == "ragdoll"}, set(bones))
         self.assertEqual({e for e, g in groups.items() if g == "controller"}, {standing, crouching, climbing})
         self.assertEqual({n for e, (g, n) in physics.bodies.items() if g == "controller"},
                          {"Standing", "Crouching", "Climbing"})                  # the forms by address
         self.assertEqual(linkphysics.part_of("normal", "GlideOnlyThing"), linkphysics.OTHER)
+        self.assertEqual(linkphysics.part_of("normal", "ExtendEmitterSensor"), "ExtendEmitterSensor")
         lines, colors, labels = array("f"), array("I"), []
         counts = physics.lines({"normal", "ragdoll", "controller"}, lines, colors, labels)
-        self.assertEqual(counts, {"normal": 3, "ragdoll": 3, "controller": 3})
+        self.assertEqual(counts, {"normal": 4, "ragdoll": 3, "controller": 3})
         self.assertEqual(len(lines) // 6, len(colors))
         all_labels = labels
         texts = {t for _p, _c, t in labels}
-        self.assertTrue({"Body  5.00 m/s", "ClimbEndCheck (parked)", "Ragdoll_Head", "Standing  0.00 m/s",
-                         "Crouching", "Climbing"} <= texts, texts)
+        self.assertTrue({"Body  5.00 m/s", "ClimbEndCheck (parked)", "ExtendEmitterSensor",
+                         "Ragdoll_Head", "Standing  0.00 m/s", "Crouching", "Climbing"} <= texts, texts)
         form_color = {t.split()[0]: c for _p, c, t in labels if t.split()[0] in ("Standing", "Crouching", "Climbing")}
         self.assertEqual(form_color["Standing"], linkphysics.GROUP_COLOR["controller"])   # form 0: Standing
         native.put(cc + linkphysics.CC_FORM, ">I", 1)                                     # crouching in use
@@ -3524,7 +3530,8 @@ class LiveActors(Host):
         self.assertEqual(form_color["Crouching"], (linkphysics.GROUP_COLOR["controller"], "Crouching  2.50 m/s"))
         self.assertEqual(form_color["Standing"][0], linkphysics.dim(linkphysics.GROUP_COLOR["controller"]))
         labels = []
-        counts = physics.lines({"normal"}, array("f"), array("I"), labels, parts={"Body": False, "Other": False})
+        counts = physics.lines({"normal"}, array("f"), array("I"), labels,
+                               parts={"Body": False, "Other": False, "ExtendEmitterSensor": False})
         self.assertEqual(counts, {"normal": 1})                                  # only ClimbEndCheck
         native.put(cc + linkphysics.CC_ACTIVE, ">B", 0)                                   # holding a wall
         labels = []
@@ -3583,7 +3590,7 @@ class LiveActors(Host):
             bodies.append(at)
             return at
         x, y, z = -1119.0, 244.0, 1903.0
-        for i, name in enumerate(linkphysics.NORMAL_PARTS[:-1]):
+        for i, name in enumerate(linkphysics.NORMAL_PARTS):
             entity(base + 0x4000 + 0x400 * i, name, position=(x, y + 0.1 * i, z), half=(0.0, 0.5, 0.0))
         for i, name in enumerate(linkphysics.RAGDOLL_PARTS):
             entity(base + 0x10000 + 0x400 * i, name, position=(x + 0.1 * i, y, z), half=(0.2, 0.0, 0.0))
