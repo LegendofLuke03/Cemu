@@ -13,7 +13,7 @@ VIEW_KEYS = ("debug_rows", "collision", "collision_other", "collision_filled", "
              "shrine_radius", "unload_radius", "trigger_contact", "soul", "attention", "prompt_triggers", "load_mode", "loaded_check", "live_actors",
              "live_colliders", "live_labels", "elevator_unload", "ground_link", "ground_horse",
              "ground_triangle", "loaded_only", "areas_loaded", "object_panel", "live_panel", "colliders_by_shape", "fill_areas", "fill_colliders", "fill_player", "fill_shrines", "collider_labels", "body_arrows", "surf_board", "surf_impulse", "horse_slide", "ledge_guard", "locked_state", "link_normal", "link_ragdoll", "link_controller", "link_labels",
-             "horses")
+             "hardcoded_triggers", "trigger_opacity", "horses")
 
 
 def settings_file():
@@ -48,6 +48,7 @@ class Settings:
                     live_pause=dict(always=self.live_pause.always, hide_backdrop=self.live_pause.hide_backdrop)
                     if self.live_pause is not None else {},
                     area_kinds=dict(getattr(self.view, "area_on", {})),
+                    hardcoded_kinds=dict(getattr(self.view, "hardcoded_on", {})),
                     body_roles=dict(getattr(self.view, "live_roles", {})),
                     board_parts=dict(getattr(self.view, "board_parts", {})),
                     impulse_parts=dict(getattr(self.view, "impulse_parts", {})),
@@ -140,6 +141,7 @@ class Settings:
                 if isinstance(live.get(key), bool):
                     setattr(self.live_pause, key, live[key])
         for section, switches in (("origin_types", self.view.types_on), ("area_kinds", getattr(self.view, "area_on", {})),
+                                  ("hardcoded_kinds", getattr(self.view, "hardcoded_on", {})),
                                   ("body_roles", getattr(self.view, "live_roles", {})),
                                   ("board_parts", getattr(self.view, "board_parts", {})),
                                   ("impulse_parts", getattr(self.view, "impulse_parts", {})),
