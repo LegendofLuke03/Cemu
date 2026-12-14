@@ -1080,7 +1080,7 @@ class WorldView:
         self.types_on = {key: True for key, *_rest in ORIGIN_TYPES}
         self.area_on = {key: True for key, *_rest in AREA_KINDS}     # trigger kinds drawn
         from .hardcoded_triggers import HARDCODED_TRIGGERS
-        self.hardcoded_triggers = True         # wiki hard-coded volumes under Trigger areas
+        self.hardcoded_triggers = True         # hard-coded Plateau / Obliterator volumes under Trigger areas
         self.hardcoded_on = {key: True for key, *_rest in HARDCODED_TRIGGERS}
         self.trigger_opacity = 0.40            # shared wall/fill opacity for Trigger areas + hard-coded (0–1)
         self.live_roles = {key: True for key, *_rest in BODY_ROLES}  # live collider roles drawn
@@ -1692,7 +1692,7 @@ class WorldView:
 
     def load_areas(self, link):
         """Area shapes, coloured by trigger kind, green while Link is inside (re-uploaded when that changes).
-        Also the wiki hard-coded Plateau / One-Hit Obliterator volumes when that switch is on."""
+        Also the hard-coded Plateau / One-Hit Obliterator volumes when that switch is on."""
         rows = getattr(self, "area_rows", []) if self.areas else []     # only Trigger areas draws area shapes
         if self.areas_loaded and self.loaded_known():    # loaded only: no shape of an object without a live actor
             rows = [row for row in rows if row[4] in self.loaded_hashes]

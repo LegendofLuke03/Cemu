@@ -1979,10 +1979,10 @@ class WorldViewPage(Grid):
                            0.05, 1.0, 0.05, 4.0,
                            note="Shared opacity for Trigger areas fills and hard-coded wall faces. Raise it to make "
                                 "walls less transparent (1.0 = fully opaque)"),
-              toggle("  Hard-coded (wiki)", "hardcoded_triggers",
-                     "Executable bounds from zeldamods: Great Plateau barrier (IsGet_PlayerStole2) and the One-Hit "
-                     "Obliterator trial soft box (BalladOfHeroes_Step02 / Step03). Green while Link is inside and "
-                     "the flag state says the trigger is active; grey when inactive"),
+              toggle("  Hard-coded", "hardcoded_triggers",
+                     "Executable bounds: Great Plateau barrier (IsGet_PlayerStole2) and the One-Hit Obliterator "
+                     "trial soft box (BalladOfHeroes_Step02 / Step03). Green while Link is inside and the flag "
+                     "state says the trigger is active; grey when inactive"),
               *([switch(v.hardcoded_on, key, f"    {text}", color, note)
                  for key, text, color, note in HARDCODED_TRIGGERS] if v.hardcoded_triggers else []))
         from .prompttriggers import TRIGGER_PARTS
