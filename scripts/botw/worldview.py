@@ -69,8 +69,9 @@ GROUP_SPOTS, GROUP_DISCS, GROUP_SHRINES, GROUP_LIVE, GROUP_LIVE_COLLIDERS, GROUP
 DRAW_GROUPS = frozenset((GROUP_MESH, GROUP_COLLIDERS, GROUP_LIVE_COLLIDERS, 12))   # 12: GROUP_TERRAIN   # drawn up to the draw distance
 GROUND_LINK, GROUND_LINK_AIR, GROUND_HORSE = theme.MARK_GROUND, theme.MARK_GROUND_AIR, theme.MARK_HORSE_GROUND
 GROUP_TRIANGLE = GROUP_GROUND               # the ground triangle shares the ground markers' group
-GROUP_FILL = 11                             # filled trigger areas and live colliders (see-through triangles)
+GROUP_FILL = 11                             # filled live colliders and shrine cylinders (see-through triangles)
 GROUP_TERRAIN = 12                          # the terrain heightmap and water around Link (they change on their own)
+GROUP_TRIGGER_FILL = 13                     # map trigger + hard-coded wall fills (own opacity; kMeshGroups is 16)
 TERRAIN = {"own": True}
 COLLISION_PROBLEMS = ("reading the map collision from the game", "no map collision loaded")                     # False on a Cemu with 12 mesh groups: the terrain goes in GROUP_MESH
 MATERIAL_COLORS = {"Soil": 0xFFB08850, "Stone": 0xFFB0B0B8, "Sand": 0xFFE8D090, "Metal": 0xFF90A8C0,
@@ -1081,6 +1082,7 @@ class WorldView:
         from .hardcoded_triggers import HARDCODED_TRIGGERS
         self.hardcoded_triggers = True         # wiki hard-coded volumes under Trigger areas
         self.hardcoded_on = {key: True for key, *_rest in HARDCODED_TRIGGERS}
+        self.trigger_opacity = 0.40            # shared wall/fill opacity for Trigger areas + hard-coded (0–1)
         self.live_roles = {key: True for key, *_rest in BODY_ROLES}  # live collider roles drawn
         self.colliders_by_shape = False        # live colliders coloured by shape kind instead of role
         self.fill_areas = False                # trigger areas and object bounds drawn filled (see-through) too
@@ -1147,6 +1149,9 @@ class WorldView:
         empty = array("f")
         for group in (GROUP_MESH, GROUP_COLLIDERS, GROUP_ORIGINS, GROUP_AREAS, GROUP_PICK, GROUP_SHRINES):
             upload(group, empty, array("I", [0xFFFFFFFF]), lines=True)
+        if GROUP_TRIGGER_FILL in SHOWING or getattr(self, "area_fill", None):
+            self.area_fill = None
+            self.upload_trigger_fill(0.05)
         if GROUP_TERRAIN in SHOWING:
             upload(GROUP_TERRAIN, empty, array("I", [0xFFFFFFFF]), lines=True)
         if hasattr(overlay, "mesh_occluder"):
@@ -1193,9 +1198,9 @@ class WorldView:
             GROUP_GROUND: self.ground_link or self.ground_horse or self.save_point or self.ground_triangle
             or self.body_arrows or self.surf_board or self.surf_impulse or self.horse_slide or self.ledge_guard
             or self.locked_state or self.soul or self.attention or self.prompt_triggers or bool(self.link_groups()),
-            GROUP_FILL: (self.fill_areas and self.areas)
-            or (self.fill_colliders and self.live_colliders) or (self.fill_shrines and self.shrine_radius)
-            or (self.areas and self.hardcoded_triggers and any(self.hardcoded_on.values()))}
+            GROUP_FILL: (self.fill_colliders and self.live_colliders) or (self.fill_shrines and self.shrine_radius),
+            GROUP_TRIGGER_FILL: self.areas and (
+                self.fill_areas or (self.hardcoded_triggers and any(self.hardcoded_on.values())))}
         return {group for group, on in wanted.items() if on}
 
     def sweep(self):
@@ -1705,27 +1710,30 @@ class WorldView:
         if hard:
             from . import hardcoded_triggers as hardmod
             hard_key = hardmod.state_key(link, self.hardcoded_on)
+        opacity = max(0.05, min(1.0, float(self.trigger_opacity)))
         key = (self.loaded_key, contact, self.loaded_hashes if self.areas_loaded else None,
                tuple(self.area_on.values()), self.fill_areas, moved, hard, tuple(self.hardcoded_on.values()),
-               hard_key)
+               hard_key, round(opacity, 3))
         if key == self.contact_key:
             return
         self.contact_key = key
         lines, colors = array("f"), array("I")
         fill, fill_colors = array("f"), array("I")
+        # Vertex alpha full; GROUP_TRIGGER_FILL uses trigger_opacity as mesh opacity (can go fully opaque).
+        fill_alpha = 0xFF000000
         for row in rows:
             count = self.shape_lines(row, lines)
             color = CONTACT if row[4] in contact else area_color(row[0])
             colors.extend([color] * count)
             if self.fill_areas:
-                fill_colors.extend([(color & 0xFFFFFF) | 0x60000000] * self.shape_triangles(row, fill))
+                fill_colors.extend([(color & 0xFFFFFF) | fill_alpha] * self.shape_triangles(row, fill))
         if hard:
             from . import hardcoded_triggers as hardmod
             # Always wall faces (sides only), not the solid fill_areas volume path.
-            hardmod.draw(lines, colors, fill, fill_colors, link, self.hardcoded_on)
+            hardmod.draw(lines, colors, fill, fill_colors, link, self.hardcoded_on, fill_alpha=fill_alpha)
         upload(GROUP_AREAS, lines, colors or array("I", [0xFFFF8FB1]), lines=True, on_top=False)
-        self.area_fill = (fill, fill_colors)
-        self.upload_fill()
+        self.area_fill = (fill, fill_colors) if fill else None
+        self.upload_trigger_fill(opacity)
         self.contact = contact
 
     def live_placed(self, rows):
@@ -1753,10 +1761,27 @@ class WorldView:
         return area_triangles(shape if shape in ("Sphere", "Cylinder", "Capsule", "Hemisphere") else "Box", centre,
                               scale, rotation, out)
 
-    def upload_fill(self):
-        """Filled trigger areas and live colliders share GROUP_FILL: upload both whenever one of them changes."""
+    def upload_trigger_fill(self, opacity=None):
+        """Map trigger + hard-coded wall fills: own mesh group so opacity is independent of other fills."""
         empty = (array("f"), array("I"))
-        parts = [getattr(self, name, None) or empty for name in ("area_fill", "live_fill", "shrine_fill")]
+        fill, colors = getattr(self, "area_fill", None) or empty
+        if opacity is None:
+            opacity = max(0.05, min(1.0, float(self.trigger_opacity)))
+        try:
+            upload(GROUP_TRIGGER_FILL, fill, colors or array("I", [0x40FFFFFF]), lines=False, on_top=False,
+                   opacity=opacity)
+        except (TypeError, ValueError):
+            # Older Cemu without group 13 / opacity: fall back into GROUP_FILL with baked alpha.
+            alpha = max(0x10, min(0xF0, int(round(opacity * 255)))) << 24
+            baked = array("I", [(c & 0xFFFFFF) | alpha for c in colors]) if colors else array("I", [0x40FFFFFF])
+            live, shrine = getattr(self, "live_fill", None) or empty, getattr(self, "shrine_fill", None) or empty
+            upload(GROUP_FILL, fill + live[0] + shrine[0],
+                   (baked + live[1] + shrine[1]) or array("I", [0x40FFFFFF]), lines=False, on_top=False)
+
+    def upload_fill(self):
+        """Filled live colliders and shrine cylinders in GROUP_FILL (trigger fills use upload_trigger_fill)."""
+        empty = (array("f"), array("I"))
+        parts = [getattr(self, name, None) or empty for name in ("live_fill", "shrine_fill")]
         upload(GROUP_FILL, sum((p[0] for p in parts), array("f")), sum((p[1] for p in parts), array("I"))
                or array("I", [0x40FFFFFF]), lines=False, on_top=False)
 

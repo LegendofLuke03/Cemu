@@ -30,7 +30,7 @@ class HardcodedTriggersTest(unittest.TestCase):
         # Walls: 2 boxes × 8 tris + floor 2 tris (sides only — not 12 tris/box solid shell)
         self.assertEqual(len(fill_colors), 18)
         self.assertEqual(len(fill), 18 * 9)
-        # Wall faces use see-through alpha, not opaque solid
+        # Full vertex alpha; WorldView.trigger_opacity sets mesh opacity
         self.assertTrue(all((c & 0xFF000000) == hard.WALL_ALPHA for c in fill_colors))
 
     def test_wall_triangles_skip_caps(self):

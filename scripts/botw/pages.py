@@ -1974,6 +1974,11 @@ class WorldViewPage(Grid):
               *[switch(v.area_on, key, f"  {text}", color, "Names containing " +
                        (" / ".join(markers) if markers[0] else "Tag (anything else)"))
                 for key, text, markers, color in AREA_KINDS],
+              forms.Number("  fill opacity", lambda: round(v.trigger_opacity, 2),
+                           lambda x: setattr(v, "trigger_opacity", max(0.05, min(1.0, float(x)))),
+                           0.05, 1.0, 0.05, 4.0,
+                           note="Shared opacity for Trigger areas fills and hard-coded wall faces. Raise it to make "
+                                "walls less transparent (1.0 = fully opaque)"),
               toggle("  Hard-coded (wiki)", "hardcoded_triggers",
                      "Executable bounds from zeldamods: Great Plateau barrier (IsGet_PlayerStole2) and the One-Hit "
                      "Obliterator trial soft box (BalladOfHeroes_Step02 / Step03). Green while Link is inside and "

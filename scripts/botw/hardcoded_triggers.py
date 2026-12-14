@@ -29,7 +29,7 @@ OBLITERATOR_FLOOR_Y = 150.0
 CONTACT = 0xFF5BE36B
 INACTIVE = 0xFF6A6A6A
 UNKNOWN = 0xFF9E9E9E
-WALL_ALPHA = 0x50000000                       # see-through wall faces (clearer than a solid volume)
+WALL_ALPHA = 0xFF000000                       # full vertex alpha; mesh opacity comes from trigger_opacity
 
 
 def flag_bool(name):
@@ -113,11 +113,11 @@ def _floor_triangles(x0, x1, z0, z1, y, out):
     return 2
 
 
-def _append_walls(lines, colors, fill, fill_colors, centre, half, color):
+def _append_walls(lines, colors, fill, fill_colors, centre, half, color, fill_alpha):
     """Wire edges plus see-through filled wall faces (sides only)."""
     count = _box_lines(centre, half, lines)
     colors.extend([color] * count)
-    wall_color = (color & 0xFFFFFF) | WALL_ALPHA
+    wall_color = (color & 0xFFFFFF) | (fill_alpha & 0xFF000000)
     fill_colors.extend([wall_color] * _wall_triangles(centre, half, fill))
 
 
@@ -142,18 +142,20 @@ def state_key(link, on):
     return tuple(parts)
 
 
-def draw(lines, colors, fill, fill_colors, link, on):
-    """Append hard-coded bounds: wire edges + filled wall faces (never a solid volume)."""
+def draw(lines, colors, fill, fill_colors, link, on, fill_alpha=WALL_ALPHA):
+    """Append hard-coded bounds: wire edges + filled wall faces (never a solid volume).
+    `fill_alpha` is the ARGB alpha mask (mesh opacity comes from WorldView.trigger_opacity)."""
     _x, y, _z = link
     # Tall visualization around Link's height (game check is XZ-only / infinite).
     y0, y1 = y - 400.0, y + 400.0
+    alpha = fill_alpha & 0xFF000000
 
     if on.get("plateau_barrier", True):
         active = plateau_active()
         inside = _inside_xz(link, *PLATEAU_XZ)
         color = color_for(active, inside) or HARDCODED_TRIGGERS[0][2]
         centre, half = _box_from_xz(*PLATEAU_XZ, y0, y1)
-        _append_walls(lines, colors, fill, fill_colors, centre, half, color)
+        _append_walls(lines, colors, fill, fill_colors, centre, half, color, alpha)
 
     if on.get("obliterator", True):
         active = obliterator_active()
@@ -161,9 +163,9 @@ def draw(lines, colors, fill, fill_colors, link, on):
         inside = _inside_xz(link, x0, x1, z0, z1) and y >= OBLITERATOR_FLOOR_Y
         color = color_for(active, inside) or HARDCODED_TRIGGERS[1][2]
         centre, half = _box_from_xz(x0, x1, z0, z1, y0, y1)
-        _append_walls(lines, colors, fill, fill_colors, centre, half, color)
+        _append_walls(lines, colors, fill, fill_colors, centre, half, color, alpha)
         floor_color = CONTACT if (active and y < OBLITERATOR_FLOOR_Y) else color
-        fill_colors.extend([(floor_color & 0xFFFFFF) | WALL_ALPHA] *
+        fill_colors.extend([(floor_color & 0xFFFFFF) | alpha] *
                            _floor_triangles(x0, x1, z0, z1, OBLITERATOR_FLOOR_Y, fill))
         # Floor outline (thin ring as a flat wire box of height 0 keeps edges readable).
         floor_centre = ((x0 + x1) * 0.5, OBLITERATOR_FLOOR_Y, (z0 + z1) * 0.5)

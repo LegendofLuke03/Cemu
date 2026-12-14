@@ -13,7 +13,7 @@ VIEW_KEYS = ("debug_rows", "collision", "collision_other", "collision_filled", "
              "shrine_radius", "unload_radius", "trigger_contact", "soul", "attention", "prompt_triggers", "load_mode", "loaded_check", "live_actors",
              "live_colliders", "live_labels", "elevator_unload", "ground_link", "ground_horse",
              "ground_triangle", "loaded_only", "areas_loaded", "object_panel", "live_panel", "colliders_by_shape", "fill_areas", "fill_colliders", "fill_player", "fill_shrines", "collider_labels", "body_arrows", "surf_board", "surf_impulse", "horse_slide", "ledge_guard", "locked_state", "link_normal", "link_ragdoll", "link_controller", "link_labels",
-             "hardcoded_triggers", "horses")
+             "hardcoded_triggers", "trigger_opacity", "horses")
 
 
 def settings_file():
