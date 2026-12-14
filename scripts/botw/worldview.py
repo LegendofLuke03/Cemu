@@ -1194,7 +1194,8 @@ class WorldView:
             or self.body_arrows or self.surf_board or self.surf_impulse or self.horse_slide or self.ledge_guard
             or self.locked_state or self.soul or self.attention or self.prompt_triggers or bool(self.link_groups()),
             GROUP_FILL: (self.fill_areas and self.areas)
-            or (self.fill_colliders and self.live_colliders) or (self.fill_shrines and self.shrine_radius)}
+            or (self.fill_colliders and self.live_colliders) or (self.fill_shrines and self.shrine_radius)
+            or (self.areas and self.hardcoded_triggers and any(self.hardcoded_on.values()))}
         return {group for group, on in wanted.items() if on}
 
     def sweep(self):
@@ -1720,7 +1721,8 @@ class WorldView:
                 fill_colors.extend([(color & 0xFFFFFF) | 0x60000000] * self.shape_triangles(row, fill))
         if hard:
             from . import hardcoded_triggers as hardmod
-            hardmod.draw(lines, colors, fill, fill_colors, link, self.hardcoded_on, filled=self.fill_areas)
+            # Always wall faces (sides only), not the solid fill_areas volume path.
+            hardmod.draw(lines, colors, fill, fill_colors, link, self.hardcoded_on)
         upload(GROUP_AREAS, lines, colors or array("I", [0xFFFF8FB1]), lines=True, on_top=False)
         self.area_fill = (fill, fill_colors)
         self.upload_fill()

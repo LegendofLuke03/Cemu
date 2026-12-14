@@ -19,16 +19,29 @@ class HardcodedTriggersTest(unittest.TestCase):
         self.assertFalse(hard.state_key((-2000.0, 250.0, 1800.0), on)[0][2])
         self.assertFalse(hard.state_key((-500.0, 100.0, 2000.0), on)[1][2])
 
-    def test_draw_emits_geometry(self):
+    def test_draw_walls_not_solid_volume(self):
         lines, colors = array("f"), array("I")
         fill, fill_colors = array("f"), array("I")
         hard.draw(lines, colors, fill, fill_colors, (-1000.0, 250.0, 1800.0),
-                  {"plateau_barrier": True, "obliterator": True}, filled=True)
-        # 3 boxes × 12 edges; fills present
+                  {"plateau_barrier": True, "obliterator": True})
+        # 2 tall boxes × 12 edges + 1 floor outline × 12 edges
         self.assertEqual(len(colors), 36)
         self.assertEqual(len(lines), 36 * 6)
-        self.assertGreater(len(fill), 0)
-        self.assertEqual(len(fill_colors), 36)
+        # Walls: 2 boxes × 8 tris + floor 2 tris (sides only — not 12 tris/box solid shell)
+        self.assertEqual(len(fill_colors), 18)
+        self.assertEqual(len(fill), 18 * 9)
+        # Wall faces use see-through alpha, not opaque solid
+        self.assertTrue(all((c & 0xFF000000) == hard.WALL_ALPHA for c in fill_colors))
+
+    def test_wall_triangles_skip_caps(self):
+        fill = array("f")
+        n = hard._wall_triangles((0.0, 0.0, 0.0), (1.0, 2.0, 3.0), fill)
+        self.assertEqual(n, 8)
+        self.assertEqual(len(fill), 8 * 9)
+        # No triangle should be horizontal (all three y equal) — caps omitted
+        for i in range(0, len(fill), 9):
+            ys = fill[i + 1], fill[i + 4], fill[i + 7]
+            self.assertFalse(ys[0] == ys[1] == ys[2])
 
     def test_switches_off(self):
         lines, colors = array("f"), array("I")

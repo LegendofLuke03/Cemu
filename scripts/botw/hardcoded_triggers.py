@@ -7,16 +7,19 @@ Great Plateau barrier — https://zeldamods.org/wiki/The_Great_Plateau_barrier
 One-Hit Obliterator — https://zeldamods.org/wiki/One-Hit_Obliterator
   While BalladOfHeroes_Step02 is set and BalladOfHeroes_Step03 is unset, leaving the
   soft outer box x in [-1900, 0], z in [1100, 3000] (or y < 150) fires Demo605_0.
+
+Visualization: wire edges plus see-through filled wall faces (vertical sides only — no solid
+volume / no top-bottom caps on tall bounds). The Obliterator floor is a single horizontal face.
 """
 
 # (key, label, colour, note) — world-view Trigger areas switches
 HARDCODED_TRIGGERS = (
     ("plateau_barrier", "Great Plateau barrier", 0xFFFFB040,
      "Hard-coded PlayerNormal void-out until the paraglider (IsGet_PlayerStole2). "
-     "Box x [-1600, -350], z [1400, 2400]; green while Link is inside and it is active"),
+     "Box x [-1600, -350], z [1400, 2400]; filled wall faces; green while Link is inside and it is active"),
     ("obliterator", "One-Hit Obliterator trial", 0xFFE040FF,
      "Soft Demo605 bound while BalladOfHeroes_Step02 is set and Step03 is unset. "
-     "Box x [-1900, 0], z [1100, 3000], floor y = 150; green while Link is inside and it is active"),
+     "Box x [-1900, 0], z [1100, 3000] as wall faces, floor y = 150; green while Link is inside and it is active"),
 )
 
 # Wiki AABBs: (x0, x1, z0, z1). Y is visualization only (game boxes are infinite / floor-checked).
@@ -26,6 +29,7 @@ OBLITERATOR_FLOOR_Y = 150.0
 CONTACT = 0xFF5BE36B
 INACTIVE = 0xFF6A6A6A
 UNKNOWN = 0xFF9E9E9E
+WALL_ALPHA = 0x50000000                       # see-through wall faces (clearer than a solid volume)
 
 
 def flag_bool(name):
@@ -66,44 +70,55 @@ def _inside_xz(link, x0, x1, z0, z1):
 
 
 def _box_from_xz(x0, x1, z0, z1, y0, y1):
-    """Centre + half-extents for box_lines (yaw 0)."""
+    """Centre + half-extents for box helpers (yaw 0)."""
     cx, cz = (x0 + x1) * 0.5, (z0 + z1) * 0.5
     cy = (y0 + y1) * 0.5
     return (cx, cy, cz), ((x1 - x0) * 0.5, (y1 - y0) * 0.5, (z1 - z0) * 0.5)
 
 
-def _box_lines(centre, half, out):
-    """Axis-aligned wire box (yaw 0); same layout as worldview.box_lines."""
+def _corners(centre, half):
     cx, cy, cz = centre
     hx, hy, hz = half
-    corners = []
-    for dx, dy, dz in ((-1, -1, -1), (1, -1, -1), (1, -1, 1), (-1, -1, 1), (-1, 1, -1), (1, 1, -1), (1, 1, 1),
-                       (-1, 1, 1)):
-        corners.append((cx + dx * hx, cy + dy * hy, cz + dz * hz))
+    return [(cx + dx * hx, cy + dy * hy, cz + dz * hz)
+            for dx, dy, dz in ((-1, -1, -1), (1, -1, -1), (1, -1, 1), (-1, -1, 1),
+                               (-1, 1, -1), (1, 1, -1), (1, 1, 1), (-1, 1, 1))]
+
+
+def _box_lines(centre, half, out):
+    """Axis-aligned wire box (yaw 0); same layout as worldview.box_lines."""
+    corners = _corners(centre, half)
     for a, b in ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)):
         out.extend(corners[a])
         out.extend(corners[b])
     return 12
 
 
-def _box_triangles(centre, half, out):
-    cx, cy, cz = centre
-    hx, hy, hz = half
-    corners = []
-    for dx, dy, dz in ((-1, -1, -1), (1, -1, -1), (1, -1, 1), (-1, -1, 1), (-1, 1, -1), (1, 1, -1), (1, 1, 1),
-                       (-1, 1, 1)):
-        corners.append((cx + dx * hx, cy + dy * hy, cz + dz * hz))
-    for face in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+def _wall_triangles(centre, half, out):
+    """Four vertical wall faces only — no top/bottom caps (not a solid filled volume)."""
+    corners = _corners(centre, half)
+    # Indices: 0-3 bottom, 4-7 top. Vertical sides only.
+    for face in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
         p, q, r, t = (corners[i] for i in face)
         out.extend((*p, *q, *r, *p, *r, *t))
-    return 12
+    return 8
 
 
-def _append_box(lines, colors, fill, fill_colors, centre, half, color, filled):
+def _floor_triangles(x0, x1, z0, z1, y, out):
+    """One horizontal face at y (Obliterator escape floor)."""
+    p = (x0, y, z0)
+    q = (x1, y, z0)
+    r = (x1, y, z1)
+    t = (x0, y, z1)
+    out.extend((*p, *q, *r, *p, *r, *t))
+    return 2
+
+
+def _append_walls(lines, colors, fill, fill_colors, centre, half, color):
+    """Wire edges plus see-through filled wall faces (sides only)."""
     count = _box_lines(centre, half, lines)
     colors.extend([color] * count)
-    if filled:
-        fill_colors.extend([(color & 0xFFFFFF) | 0x60000000] * _box_triangles(centre, half, fill))
+    wall_color = (color & 0xFFFFFF) | WALL_ALPHA
+    fill_colors.extend([wall_color] * _wall_triangles(centre, half, fill))
 
 
 def color_for(active, inside):
@@ -127,8 +142,8 @@ def state_key(link, on):
     return tuple(parts)
 
 
-def draw(lines, colors, fill, fill_colors, link, on, filled=False):
-    """Append hard-coded volumes. `on` is {key: bool}."""
+def draw(lines, colors, fill, fill_colors, link, on):
+    """Append hard-coded bounds: wire edges + filled wall faces (never a solid volume)."""
     _x, y, _z = link
     # Tall visualization around Link's height (game check is XZ-only / infinite).
     y0, y1 = y - 400.0, y + 400.0
@@ -138,7 +153,7 @@ def draw(lines, colors, fill, fill_colors, link, on, filled=False):
         inside = _inside_xz(link, *PLATEAU_XZ)
         color = color_for(active, inside) or HARDCODED_TRIGGERS[0][2]
         centre, half = _box_from_xz(*PLATEAU_XZ, y0, y1)
-        _append_box(lines, colors, fill, fill_colors, centre, half, color, filled)
+        _append_walls(lines, colors, fill, fill_colors, centre, half, color)
 
     if on.get("obliterator", True):
         active = obliterator_active()
@@ -146,9 +161,12 @@ def draw(lines, colors, fill, fill_colors, link, on, filled=False):
         inside = _inside_xz(link, x0, x1, z0, z1) and y >= OBLITERATOR_FLOOR_Y
         color = color_for(active, inside) or HARDCODED_TRIGGERS[1][2]
         centre, half = _box_from_xz(x0, x1, z0, z1, y0, y1)
-        _append_box(lines, colors, fill, fill_colors, centre, half, color, filled)
-        # Floor plane at y = 150 (escape when below).
-        floor_half = ((x1 - x0) * 0.5, 1.0, (z1 - z0) * 0.5)
-        floor_centre = ((x0 + x1) * 0.5, OBLITERATOR_FLOOR_Y, (z0 + z1) * 0.5)
+        _append_walls(lines, colors, fill, fill_colors, centre, half, color)
         floor_color = CONTACT if (active and y < OBLITERATOR_FLOOR_Y) else color
-        _append_box(lines, colors, fill, fill_colors, floor_centre, floor_half, floor_color, filled)
+        fill_colors.extend([(floor_color & 0xFFFFFF) | WALL_ALPHA] *
+                           _floor_triangles(x0, x1, z0, z1, OBLITERATOR_FLOOR_Y, fill))
+        # Floor outline (thin ring as a flat wire box of height 0 keeps edges readable).
+        floor_centre = ((x0 + x1) * 0.5, OBLITERATOR_FLOOR_Y, (z0 + z1) * 0.5)
+        floor_half = ((x1 - x0) * 0.5, 0.0, (z1 - z0) * 0.5)
+        count = _box_lines(floor_centre, floor_half, lines)
+        colors.extend([floor_color] * count)
