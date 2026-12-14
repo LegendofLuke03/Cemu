@@ -172,9 +172,13 @@ class Ground:
             self.loaded[name] = Quarter(path)
         return self.loaded[name]
 
-    def under(self, position, reach=1.5, scene="MainField"):
+    def under(self, position, reach=1.5, scene="MainField", request=False):
         """The highest static triangle at or below position + reach (the one Link stands on), as a dict, or None.
-        The decoded collision is MainField's: in other scenes (AocField, shrines, Divine Beasts) there is none."""
+        The decoded collision is MainField's: in other scenes (AocField, shrines, Divine Beasts) there is none.
+
+        request=True (Ground panel only): may start the offline collision builder. Opening Player / drawing the
+        ground triangle must pass request=False — that build holds the GIL for seconds per .shksc and hitchs after
+        the page is closed."""
         x, y, z = position
         if scene != "MainField":
             self.problem = "only in MainField (decoded collision)"
@@ -187,10 +191,13 @@ class Ground:
             return None
         quarters = self.quarters_of(section)
         if not quarters:
-            # Offline ground.z is optional; request it once when this panel is used (does not run on every start).
+            # Offline ground.z is optional; request it only when the Ground panel asks (not on every Player glance).
             from . import gamedata
-            if gamedata.request_collision():
+            if request and gamedata.request_collision():
                 self.problem = "building ground data from the game (in the background)"
+            elif gamedata.collision_pending():
+                self.problem = ("no ground data yet (turn on Ground panel to build it)" if not request
+                                else "no ground data yet (the collision part of the game data is built last)")
             else:
                 self.problem = "no ground data yet (the collision part of the game data is built last)"
             self.last = None

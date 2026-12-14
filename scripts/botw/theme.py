@@ -301,11 +301,19 @@ class Menu(base.Menu):
 
     # ---------------------------------------------------------------- pages and input
     def show(self, page):
+        if self.page is not None and self.page is not page:
+            closed = getattr(self.page, "closed", None)
+            if callable(closed):
+                closed()
         self.page, self.editor = page, None
         self.shoulder.reset()
         page.opened()
 
     def leave(self):
+        if self.page is not None:
+            closed = getattr(self.page, "closed", None)
+            if callable(closed):
+                closed()
         self.page = self.editor = None
         self.shoulder.reset()
 
@@ -317,6 +325,11 @@ class Menu(base.Menu):
         self.cursor_path = (key,)
 
     def close(self):
+        # Closing the menu while a page is open: pause that page's work (same as leave), keep page for reopen.
+        if self.page is not None:
+            closed = getattr(self.page, "closed", None)
+            if callable(closed):
+                closed()
         super().close()
         self.shoulder.reset()
 

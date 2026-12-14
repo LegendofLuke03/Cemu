@@ -80,10 +80,20 @@ class World:
     def __init__(self, decode, static):
         self.decode, self.cache, self.static, self._markers = decode, {}, static, None
 
+    def static_ready(self):
+        """True once static.json is fully parsed. Steps one LazyJSON chunk per call so Map open never eats a frame."""
+        static = self.static
+        if hasattr(static, "loaded") and not static.loaded:
+            static.load_step()
+            return static.loaded
+        return True
+
     @property
     def markers(self):
-        """Map markers from static.json, read when the map first needs them."""
+        """Map markers from static.json, read when the map first needs them (after static_ready())."""
         if self._markers is None:
+            if not self.static_ready():
+                return []
             markers = []
             for kind, label in (("StartPos", "PosName"), ("LocationMarker", "MessageID"),
                                 ("DLCRestartPos", "UniqueName")):

@@ -849,14 +849,24 @@ def collision(game, out, stop=None):
     """decode/collision/MainField/<quarter>/<shape kind>.z: zlib little-endian float32 triangles (x, y, z per
     vertex) of every rigid body in Physics/StaticCompound/MainField, one file per Havok shape kind, so the menu can
     hand each to overlay.mesh as one colour without a Python loop, and ground.z for the ground panel. Files made
-    from the same source before are skipped."""
+    from the same source before are skipped.
+
+    Yields the GIL between heavy steps (yaz0 / body parse / zlib): a single dense quarter used to hold the lock for
+    hundreds of ms and hitch the menu after the page that requested the build was already closed."""
     from botw import hkpack, hkshape                                  # the Havok packfile reader (pure Python)
     from array import array
+
+    def paused():
+        if stop is not None and stop():
+            return True
+        time.sleep(0)                         # give the menu frame the GIL back between file steps
+        return stop is not None and stop()
+
     files = game.folder("Physics/StaticCompound/MainField", ".shksc")
     folder = os.path.join(out, "collision", "MainField")
     done, failed = 0, []
     for name, path in files.items():
-        if stop is not None and stop():
+        if paused():
             break
         target = os.path.join(folder, name)
         stamp = os.path.join(target, "source")
@@ -864,28 +874,43 @@ def collision(game, out, stop=None):
         mark = f"{zlib.crc32(source):08x}:{len(source)}"
         if os.path.isfile(os.path.join(target, "ground.z")) and read_text(stamp) == mark:
             continue
+        if paused():
+            break
         try:
             data = formats.yaz0(source)
+            if paused():
+                break
             pack = hkpack.Pack(data, 0)
             pack = hkpack.Pack(data, pack.u32(0))
             groups, everything = {}, []
-            for body in hkshape.bodies(pack):
+            for index, body in enumerate(hkshape.bodies(pack)):
                 for triangle, user, filter_info, kind in hkshape.body(pack, body, {}):
                     groups.setdefault(kind, array("f")).extend(c for v in triangle for c in v)
                     everything.append((triangle, user or 0, filter_info or 0, kind))
+                if index % 32 == 31 and paused():
+                    raise Stopped()
+        except Stopped:
+            break
         except Exception as problem:                                     # noqa: BLE001 - keep going
             failed.append(f"{name}: {type(problem).__name__}: {problem}")
             continue
+        if paused():
+            break
         os.makedirs(target, exist_ok=True)
         for kind, values in groups.items():
             if sys.byteorder != "little":
                 values.byteswap()
             replace(os.path.join(target, f"{kind}.z"), zlib.compress(values.tobytes(), 6))
-        replace(os.path.join(target, "ground.z"), ground_file(everything))
-        replace(stamp, mark.encode())
-        done += 1
-        if done % 20 == 0:
-            say(f"collision: {done} files")
+            if paused():
+                break
+        else:
+            replace(os.path.join(target, "ground.z"), ground_file(everything))
+            replace(stamp, mark.encode())
+            done += 1
+            if done % 20 == 0:
+                say(f"collision: {done} files")
+            continue
+        break
     stopped = " (stopped)" if stop is not None and stop() else ""
     say(f"collision: {done} decoded, {len(failed)} failed{stopped}")
     for problem in failed[:20]:

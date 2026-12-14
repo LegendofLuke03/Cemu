@@ -243,12 +243,25 @@ class FlagsPage(Grid):
         self.shown = scan[3] if scan[3] is not None else found
         return self.shown
 
-    def opened(self):
-        self.lists.clear()                     # flags move after loading another save or map
+    def invalidate(self):
+        """Forget loaded flag rows (stage / save change, or flags.json hot-reload). Next draw rebuilds them."""
+        self.lists.clear()
         self.builders.clear()
+        self.progress.clear()
         self._cache = self._scan = None
         self._groups.clear()
         self._counts.clear()
+        self._names = None
+        self._index.clear()
+
+    def opened(self):
+        """Page shown again: keep lists when the stage has not changed (rebuilding ~42k FlagRows each visit hitchs).
+        Soft-refresh filters / changed-only scan only."""
+        self._cache = self._scan = None
+
+    def closed(self):
+        """Left the page: builders / Quick Set only advance while draw() runs, so closing pauses them for free."""
+        return
 
     # ------------------------------------------------------------------ quick set
     def group_rows(self, group):

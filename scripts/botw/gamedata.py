@@ -120,6 +120,7 @@ class Builder:
         self.thread, self.state, self.lines, self.error = None, "idle", [], None
         self.started = self.finished = None
         self.include_collision = False            # True only from ensure_collision(); not on every menu start
+        self.last_build = ""                      # "full" | "collision-only" | "" — menu skips cache wipe on collision-only
         self.cancel = threading.Event()
         self.idle = threading.Event()             # set between the menu's frames: the builder works only then
         self.idle.set()
@@ -210,6 +211,7 @@ class Builder:
             only_collision = (self.include_collision and not previous.get("collision")
                               and same_game(previous, self.info)
                               and (previous.get("complete") is True or pictures_usable(self.out)))
+            self.last_build = "collision-only" if only_collision else "full"
             game = decode.Dump(files=decode.GameFiles(files),
                                layers=decode.game_layers(int((self.info or {}).get("title_id", 0))))
             decode.LOG = self.say                  # decode.py's progress lines go to the script output

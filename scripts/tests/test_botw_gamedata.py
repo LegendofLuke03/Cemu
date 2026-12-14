@@ -193,6 +193,7 @@ class BuilderTest(unittest.TestCase):
             decode.run, decode.collision = real_run, real_collision
         self.assertEqual(builder.state, "done")
         self.assertEqual(calls, ["collision"])
+        self.assertEqual(builder.last_build, "collision-only")
         self.assertTrue(gamedata.is_complete(out))
         self.assertTrue(gamedata.read_stamp(out).get("collision"))
 
