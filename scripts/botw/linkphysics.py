@@ -63,7 +63,11 @@ NORMAL_PARTS = (
     "Body", "Head", "InDoorSensor", "SensorForArea", "TgtChemical", "AtkPlayerBody", "ClimbBody", "ClimbEndCheck",
     "ClimbEndCheckS", "ClimbMoveCheck", "ClimbMoveCheckBack", "Riding", "RollingBody", "Cleaning", "SurfingBody",
     "SurfingCharacter", "ExtendEmitterSensor")
-FILE_BODIES = frozenset(NORMAL_PARTS[:-1])         # named in Player_Link.bphysics
+# Names from Player_Link.bphysics (ExtendEmitterSensor is Havok-only, not in that file).
+FILE_BODIES = frozenset(NORMAL_PARTS[:-1])
+# Keep every known normal switch by Havok name — emitters used to rely only on owner() matching Body,
+# which drops them when Body's userData is missing or the emitter's owner word differs.
+KNOWN_NORMAL = frozenset(NORMAL_PARTS)
 OTHER = "Other"                        # a body of his not named above
 RAGDOLL_PARTS = tuple(f"Ragdoll_{bone}" for bone in (
     "Skl_Root", "Spine_1", "Head", "Arm_1_L", "Arm_2_L", "Wrist_L", "Arm_1_R", "Arm_2_R", "Wrist_R",
@@ -232,7 +236,7 @@ class LinkPhysics:
                 continue
             if name.startswith("Ragdoll_"):
                 bodies[entity] = ("ragdoll", name)
-            elif name in FILE_BODIES or owner(entity) in owners:
+            elif name in KNOWN_NORMAL or owner(entity) in owners:
                 bodies[entity] = ("normal", name or "?")
         self.bodies, self.scan, self.searched_at, self.char_controller = bodies, None, frame, cc or None
         self.shapes, self.placed = {}, {}
