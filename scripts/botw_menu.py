@@ -138,6 +138,7 @@ def underlay(state, menu_open):
     else:
         WORLD_VIEW.panels_hidden = menu_open
         WORLD_VIEW.draw(STYLE)
+    start = WORLD_VIEW.lap("world view draw", begin)
     moving = MENU.moving[0] if MENU.moving is not None else None
     for name, draw in (("Input display", lambda on: INPUTS.draw(state, on)), ("Ground panel", GROUND_PANEL.draw),
                        ("Event panel", EVENT_PANEL.draw), ("Player State", PLAYER_STATE.draw),
@@ -145,6 +146,9 @@ def underlay(state, menu_open):
         if not menu_open or moving == name:
             draw(moving == name)
     WORLD_VIEW.lap("world view + panels", begin)    # "menu + world view" less this: the open page
+    if menu_open and MENU.page is not None:
+        # Page draw itself is timed inside Menu.draw; this marks that a page was up (for perf.json after close).
+        WORLD_VIEW.lap("menu page open", start)
 
 
 def toggle_tool(tool):
@@ -165,7 +169,7 @@ COMBOS.on("spawn_freecam", lambda: WORLD_VIEW.spawn_aimed(SESSION.spawner) if FR
 def stage_changed(game_state):
     """A new stage or map: drop what belonged to the old one, stop the tools that hold Link or the camera."""
     WORLD_VIEW.reset()
-    FLAGS_PAGE.opened()                   # flags move with the stage: read them again
+    FLAGS_PAGE.invalidate()               # flags move with the stage: read them again
     if MOVER.on:
         MOVER.on = False
     if SELECT_MOVE.on or SELECT_MOVE.holds:
@@ -297,11 +301,9 @@ def reload_decoded_data():
     MAP_PAGE._placed = None
     FLAGS_PAGE.flags = FLAG_DATA
     if flags_changed:
-        FLAGS_PAGE.opened()
+        FLAGS_PAGE.invalidate()
         FLAGS_PAGE.hash_offsets.clear()
         FLAGS_PAGE.layouts.clear()
-        FLAGS_PAGE._index.clear()
-        FLAGS_PAGE._names = None
         FLAG_WATCHER.reset()
     POUCH.actors = ACTORS
     SESSION.actors = ACTORS
@@ -348,6 +350,11 @@ def progressive_reload_check():
     reload_decoded_data()
 
 
+def collision_build_wanted():
+    """Offline ground.z decode only while something on screen needs it (Ground panel or ground triangle)."""
+    return GROUND_PANEL.enabled or WORLD_VIEW.ground_triangle
+
+
 def game_data_status():
     """Build the game data by itself, in the background, when there is none for this game version yet (or it was
     stopped half way). Reload pictures / flags / maps in place as they appear (and again when the build finishes)."""
@@ -355,17 +362,32 @@ def game_data_status():
         GAME_DATA_STATE[1] = True
         if gamedata.wanted(cemu.get_game_info()) and GAME_DATA.start():
             print(f"botw_menu: building the game data from the game into {gamedata.folder()} (in the background)")
+    # Pause an orphan offline-collision build (e.g. started from a brief Player glance before request= was gated).
+    if (GAME_DATA.running() and GAME_DATA.state == "collision" and not collision_build_wanted()
+            and STATE.frame % 30 == 0):
+        GAME_DATA.stop()
+        print("botw_menu: paused offline collision build (Ground panel / ground triangle off)")
     if GAME_DATA.state != GAME_DATA_STATE[0]:
         previous, GAME_DATA_STATE[0] = GAME_DATA_STATE[0], GAME_DATA.state
         if GAME_DATA.state in ("collision", "done"):
-            # "collision": pictures/flags are already complete; "done": ground collision files too.
-            reload_decoded_data()
-            print("botw_menu: " + GAME_DATA.status())
-            if GAME_DATA.state == "collision" or previous != "collision":
-                MENU.toast("Game data loaded", theme.OK)
+            # Collision-only finish: ground.z appeared; do not wipe Flags / Assets / world caches again.
+            if GAME_DATA.state == "done" and getattr(GAME_DATA, "last_build", "") == "collision-only":
+                if WORLD_VIEW.ground_info is not None:
+                    WORLD_VIEW.ground_info.quarters.clear()
+                    WORLD_VIEW.ground_info.loaded.clear()
+                    WORLD_VIEW.ground_info.problem, WORLD_VIEW.ground_info.last = "", None
+                print("botw_menu: offline collision files ready")
+            else:
+                # "collision": pictures/flags are already complete; "done" from a full build: everything.
+                reload_decoded_data()
+                print("botw_menu: " + GAME_DATA.status())
+                if GAME_DATA.state == "collision" or previous != "collision":
+                    MENU.toast("Game data loaded", theme.OK)
         elif GAME_DATA.state == "failed":
             print("botw_menu: " + GAME_DATA.status())
             MENU.toast(GAME_DATA.status()[:100], theme.BAD)
+        elif GAME_DATA.state == "stopped" and previous == "collision":
+            print("botw_menu: offline collision build paused")
     else:
         progressive_reload_check()
 

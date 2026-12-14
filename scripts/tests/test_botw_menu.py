@@ -2019,7 +2019,7 @@ class NewTools(Host):
         self.open_page(7)
         page = self.menu.page
         page.flags = {str(zlib.crc32(name.encode())): [name, "bool", 0, 1, 0] for name in names}
-        page.opened()
+        page.invalidate()                                                     # new names: rebuild rows
         page.tab, page.quick_index = flagspage.QUICK, 0                       # Warp points
         self.frames(3)
 

@@ -1069,7 +1069,10 @@ class MapPage(Grid):
     def placed(self):
         """The map markers and decoded objects around the map centre. Finding the objects looks at every placement of
         the sections around the centre (up to ~14,000) and they only change with the view, so the last result is
-        kept until the centre moves MOVE_PX on screen or the zoom, tab or map changes."""
+        kept until the centre moves MOVE_PX on screen or the zoom, tab or map changes.
+
+        static.json is stepped via LazyJSON while the page is open; until it is ready, the last result (or []) is
+        shown so opening Map never parses the whole file in one frame."""
         from . import world as worldmod
         x, z = self.centre
         state = self.game_state
@@ -1081,6 +1084,8 @@ class MapPage(Grid):
         if kept is not None and kept[0] == view and abs(kept[1] - x) * self.scale < self.MOVE_PX \
                 and abs(kept[2] - z) * self.scale < self.MOVE_PX:
             return kept[3]
+        if not self.world.static_ready():
+            return kept[3] if kept is not None else []
         radius = 640 / self.scale
         points = [(kind, name, position, row) for kind, name, position, row in self.world.markers
                   if abs(position[0] - x) <= radius and abs(position[2] - z) <= radius]
@@ -1094,6 +1099,10 @@ class MapPage(Grid):
                        for row in rows]
         self._placed = (view, x, z, points)
         return points
+
+    def closed(self):
+        """Left Map: keep _placed / static cache (unchanged data); nothing else was mid-build."""
+        return
 
     def screen(self, position):
         x0, y0, x1, y1 = LEFT + 8, TOP + 8, SPLIT - 16, BOTTOM - 8
@@ -1797,7 +1806,8 @@ class PlayerPage(Grid):
             view.grounds.update(view.frames)
             lines[1:1] = view.grounds.colored_rows()
             if view.ground_info is not None and position:
-                view.ground_info.under(position, scene=view.scene())
+                # Do not start the offline collision builder from a Player glance (leftover GIL hitches after B).
+                view.ground_info.under(position, scene=view.scene(), request=False)
                 at = 1 + len(view.grounds.rows())
                 lines[at:at] = [(name, value, BLUE if index == 0 else TEXT)
                                 for index, (name, value) in enumerate(view.ground_info.rows())]

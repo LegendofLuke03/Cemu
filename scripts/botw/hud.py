@@ -81,7 +81,8 @@ class GroundPanel:
         if self.candidates:
             rows += contact_rows()
         if view.ground_info is not None and position:
-            view.ground_info.under(position, scene=view.scene())
+            # request=True: this panel is the only UI that may start the offline collision builder.
+            view.ground_info.under(position, scene=view.scene(), request=True)
             rows += [(name.replace("Ground ", "Static "), value, GOLD if index == 0 else TEXT)
                      for index, (name, value) in enumerate(view.ground_info.rows())]
         return rows
