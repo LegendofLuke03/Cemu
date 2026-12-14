@@ -1078,6 +1078,9 @@ class WorldView:
         self.opacity = 0.6
         self.types_on = {key: True for key, *_rest in ORIGIN_TYPES}
         self.area_on = {key: True for key, *_rest in AREA_KINDS}     # trigger kinds drawn
+        from .hardcoded_triggers import HARDCODED_TRIGGERS
+        self.hardcoded_triggers = True         # wiki hard-coded volumes under Trigger areas
+        self.hardcoded_on = {key: True for key, *_rest in HARDCODED_TRIGGERS}
         self.live_roles = {key: True for key, *_rest in BODY_ROLES}  # live collider roles drawn
         self.colliders_by_shape = False        # live colliders coloured by shape kind instead of role
         self.fill_areas = False                # trigger areas and object bounds drawn filled (see-through) too
@@ -1682,21 +1685,28 @@ class WorldView:
         self.coloured_with = key
 
     def load_areas(self, link):
-        """Area shapes, coloured by trigger kind, green while Link is inside (re-uploaded when that changes)."""
+        """Area shapes, coloured by trigger kind, green while Link is inside (re-uploaded when that changes).
+        Also the wiki hard-coded Plateau / One-Hit Obliterator volumes when that switch is on."""
         rows = getattr(self, "area_rows", []) if self.areas else []     # only Trigger areas draws area shapes
         if self.areas_loaded and self.loaded_known():    # loaded only: no shape of an object without a live actor
             rows = [row for row in rows if row[4] in self.loaded_hashes]
         kinds = self.area_on
         if not all(kinds.values()):
             rows = [row for row in rows if kinds.get(area_kind(row[0]), True)]
-        if rows and self.contact_key is not None and self.frames % 3:
+        hard = self.areas and self.hardcoded_triggers and any(self.hardcoded_on.values())
+        if rows and not hard and self.contact_key is not None and self.frames % 3:
             return                                                # contact is tested every third frame
         rows, moved = self.live_placed(rows)
         x, _y, z = link
         contact = frozenset(row[4] for row in rows if self.trigger_contact and abs(row[1][0] - x) < 300
                             and abs(row[1][2] - z) < 300 and inside(row, link))
+        hard_key = None
+        if hard:
+            from . import hardcoded_triggers as hardmod
+            hard_key = hardmod.state_key(link, self.hardcoded_on)
         key = (self.loaded_key, contact, self.loaded_hashes if self.areas_loaded else None,
-               tuple(self.area_on.values()), self.fill_areas, moved)
+               tuple(self.area_on.values()), self.fill_areas, moved, hard, tuple(self.hardcoded_on.values()),
+               hard_key)
         if key == self.contact_key:
             return
         self.contact_key = key
@@ -1708,6 +1718,9 @@ class WorldView:
             colors.extend([color] * count)
             if self.fill_areas:
                 fill_colors.extend([(color & 0xFFFFFF) | 0x60000000] * self.shape_triangles(row, fill))
+        if hard:
+            from . import hardcoded_triggers as hardmod
+            hardmod.draw(lines, colors, fill, fill_colors, link, self.hardcoded_on, filled=self.fill_areas)
         upload(GROUP_AREAS, lines, colors or array("I", [0xFFFF8FB1]), lines=True, on_top=False)
         self.area_fill = (fill, fill_colors)
         self.upload_fill()

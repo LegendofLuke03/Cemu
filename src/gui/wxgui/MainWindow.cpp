@@ -2315,8 +2315,9 @@ void MainWindow::RecreateMenu()
 	wxMenu* toolsMenu = new wxMenu();
 	m_memorySearcherMenuItem = toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_MEMORY_SEARCHER, _("&Memory searcher"));
 	m_memorySearcherMenuItem->Enable(false);
-	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_MEMORY_ENGINE, _("Memory viewer and watches…"));
-	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_SCRIPTING, _("Python scripting…"))->Enable(Scripting::IsAvailable());
+	// ASCII "..." — the Unicode ellipsis (U+2026) clips / glitches at the end of these labels on Windows menus.
+	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_MEMORY_ENGINE, _("Memory viewer and watches..."));
+	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_SCRIPTING, _("Python scripting..."))->Enable(Scripting::IsAvailable());
 	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_TITLE_MANAGER, _("&Title Manager"));
 	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_DOWNLOAD_MANAGER, _("&Download Manager"));
 	toolsMenu->Append(MAINFRAME_MENU_ID_TOOLS_EMULATED_USB_DEVICES, _("&Emulated USB Devices"));

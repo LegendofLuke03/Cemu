@@ -1964,6 +1964,7 @@ class WorldViewPage(Grid):
               toggle("  collider names", "collider_labels",
                      "Each collider named by its owner actor and body, with its collision layer and what it stops "
                      "or senses (from the game's layer tables), e.g. a wall that only stops horses"))
+        from .hardcoded_triggers import HARDCODED_TRIGGERS
         under(toggle("Trigger areas", "areas", "Area / tag shapes, coloured by kind; green while Link is inside"),
               toggle("  loaded only" + ("" if not v.areas_loaded or v.loaded_known() else
                                         " (finding loaded actors...)"), "areas_loaded",
@@ -1972,7 +1973,13 @@ class WorldViewPage(Grid):
               toggle("  contact test", "trigger_contact"),
               *[switch(v.area_on, key, f"  {text}", color, "Names containing " +
                        (" / ".join(markers) if markers[0] else "Tag (anything else)"))
-                for key, text, markers, color in AREA_KINDS])
+                for key, text, markers, color in AREA_KINDS],
+              toggle("  Hard-coded (wiki)", "hardcoded_triggers",
+                     "Executable bounds from zeldamods: Great Plateau barrier (IsGet_PlayerStole2) and the One-Hit "
+                     "Obliterator trial soft box (BalladOfHeroes_Step02 / Step03). Green while Link is inside and "
+                     "the flag state says the trigger is active; grey when inactive"),
+              *([switch(v.hardcoded_on, key, f"    {text}", color, note)
+                 for key, text, color, note in HARDCODED_TRIGGERS] if v.hardcoded_triggers else []))
         from .prompttriggers import TRIGGER_PARTS
         under(toggle("Attention Display", "prompt_triggers",
                      "The game's attention checks near Link, read from its own check objects. Choose below: Button "
