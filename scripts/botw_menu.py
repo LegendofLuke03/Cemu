@@ -129,11 +129,13 @@ SETTINGS.load()
 
 
 def underlay(state, menu_open):
-    """The world view under everything, except behind full-screen pages. The panels over the game (input display,
-    ground, event, flag feed, the world view's info panels) are hidden while the menu is open, except the one
-    being moved (Options > Move ...), which is drawn outlined so its place shows."""
+    """The world view under everything, except behind full-screen pages that do not own its toggles. Player page
+    keeps drawing: Link ragdoll / normal / controller switches live there, and hide() would leave them inert
+    until the menu closed. World view page also draws. Other pages hide the overlay. Info panels stay hidden
+    while the menu is open, except the one being moved (Options > Move ...)."""
     begin = time.perf_counter()
-    if menu_open and MENU.page is not None and MENU.page is not WORLD_VIEW_PAGE:
+    keep_draw = MENU.page is WORLD_VIEW_PAGE or MENU.page is PLAYER_PAGE
+    if menu_open and MENU.page is not None and not keep_draw:
         WORLD_VIEW.hide()
     else:
         WORLD_VIEW.panels_hidden = menu_open
