@@ -3560,6 +3560,52 @@ class LiveActors(Host):
         self.frames(5)                                                           # found in a few frames
         self.assertGreater(native.meshes[10][0], 0)
 
+    def test_link_ragdoll_retries_when_group_missing(self):
+        """After a find that only kept normal bodies, enabling Link ragdoll must scan again — otherwise
+        `every is None` leaves the ragdoll group empty forever (Player toggle looks dead)."""
+        from botw import linkphysics
+        physics = linkphysics.LinkPhysics()
+        physics.bodies = {0x1000: ("normal", "Body")}
+        physics.searched_at = 10
+        physics.link = 0x2000
+        started = []
+
+        def start(_link):
+            started.append(1)
+            physics.scan = dict(at=0, high=0, found=[], cc=0)
+
+        def finish(scan, frame):
+            physics.bodies = {0x1000: ("normal", "Body"), 0x3000: ("ragdoll", "Ragdoll_Head")}
+            physics.scan, physics.searched_at = None, frame
+            physics.shapes, physics.placed = {}, {}
+
+        physics.player = lambda: 0x2000
+        physics.start, physics.finish = start, finish
+        physics.search(20, need_groups={"ragdoll"})                              # still inside the wait
+        self.assertEqual(started, [])
+        self.assertEqual(physics.bodies, {0x1000: ("normal", "Body")})
+        physics.search(10 + 45, need_groups={"ragdoll"})                         # missing-group wait over
+        self.assertEqual(started, [1])
+        self.assertIn("ragdoll", {g for g, _n in physics.bodies.values()})
+
+    def test_player_page_keeps_link_physics_drawing(self):
+        """Player page owns Link ragdoll / normal switches; underlay must keep drawing there (not hide())."""
+        from botw import worldview as wv
+        self.start()
+        g = BOOT["_scripts"][1]["globals"]
+        view, menu = g["WORLD_VIEW"], g["MENU"]
+        view.link_ragdoll = True
+        self.open_page(4)                                                        # Player
+        self.assertIs(menu.page, g["PLAYER_PAGE"])
+        before = view.frames
+        self.frames(3)
+        self.assertGreater(view.frames, before)                                  # draw() ran on Player
+        self.assertIn(wv.GROUP_GROUND, view.wanted_groups())
+        menu.page = g["INVENTORY_PAGE"]                                          # other pages still hide
+        before = view.frames
+        self.frames(3)
+        self.assertEqual(view.frames, before)
+
     def link_bodies_fixture(self):
         """Link's 16 normal bodies, 15 ragdoll capsules and 3 controller forms, in the world (the costly case)."""
         from botw import linkphysics

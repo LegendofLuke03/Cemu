@@ -1946,7 +1946,7 @@ class WorldView:
             start = self.lap("surf board", start)
         groups = self.link_groups()
         if groups:
-            self.link_physics.search(self.frames)
+            self.link_physics.search(self.frames, need_groups=groups)
             self.link_physics.lines(groups, lines, colors, labels=self.board_labels if self.link_labels else None,
                                     fill=fill,
                                     parts=self.link_parts)

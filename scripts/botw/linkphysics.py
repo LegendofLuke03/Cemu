@@ -194,8 +194,12 @@ class LinkPhysics:
         high = (max(anchors) + SCAN_MARGIN) & ~3
         self.scan = dict(at=low, high=high, found=[], cc=game.pointer(controller + CHAR_CONTROLLER) or 0)
 
-    def search(self, frame):
-        """One step of the search (call every frame while a group is on)."""
+    def search(self, frame, need_groups=None):
+        """One step of the search (call every frame while a group is on).
+
+        need_groups: GROUPS keys that are switched on. When a finished search left one of them empty (e.g. Body /
+        emitters found but the ragdoll capsules were outside the first window), scan again after a short wait —
+        otherwise `every is None` would never retry and Link ragdoll would stay blank after a normal-only find."""
         link = self.player()
         if link != self.link:                  # a new Link (a load): start again
             self.link = link
@@ -204,7 +208,14 @@ class LinkPhysics:
             return
         if self.scan is None:
             if self.searched_at is not None:
-                wait = 60 if not self.bodies else self.every     # nothing found (still loading): try again
+                have = {group for _entity, (group, _name) in self.bodies.items()}
+                missing = bool(need_groups and (set(need_groups) - have))
+                if missing:
+                    wait = 45                  # switched-on group still empty: look again
+                elif not self.bodies:
+                    wait = 60                  # nothing found (still loading)
+                else:
+                    wait = self.every          # None: keep this find until a body goes away
                 if wait is None or frame - self.searched_at < wait:
                     return
             self.start(link)
