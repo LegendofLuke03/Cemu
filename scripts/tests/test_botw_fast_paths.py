@@ -1,7 +1,7 @@
 """The scripts' use of Cemu's C++ readers (cemu.fast: botw_actors, havok_shape, mesh_triangles; memory.read_many):
 each is stood in for by its Python twin returning the C++ result format, and the drawing / actor list made through
 it must equal the one made by the Python way. (That the C++ equals the Python twin is checked with synthetic guest
-memory by a native harness; see docs/botw-port.md, Round 37.)"""
+memory by a native harness; see docs/BotW/MenuTool/botw-port.md, Round 37.)"""
 import math
 import random
 import struct

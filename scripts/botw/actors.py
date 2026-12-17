@@ -4,7 +4,7 @@ and which decoded map objects are loaded right now.
 Process lists (Ghidra, BaseProcMgr 0x1047C244; walks 0x0378EC20 / 0x03791FCC / 0x037920D8): mgr + 0x64 job count,
 mgr + 0x68 -> job groups of 0xC0 bytes = 8 priorities x 2 lists of {prev, next, count}; a node is {prev, next, proc}
 and the list ends at its own head. A process appears in several jobs; the walk keeps each once. The process vtable
-is at +0xE8 (docs/botw-port.md).
+is at +0xE8 (docs/BotW/MenuTool/botw-port.md).
 
 Checked on the running game (scripts/probes/botw_probe.py): 613 processes / 508 actors in F-2; names are the FixedSafeString
 at +4 (text at +0x10); Link's matrix +0x1F8; map object hash +0x408 (479 actors matched); Link 4 bodies (capsule),

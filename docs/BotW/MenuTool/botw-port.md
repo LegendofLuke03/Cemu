@@ -582,7 +582,7 @@ Link's soul (physics body) position and the shield surf tilt (still not identifi
   angular velocity bytes 0x7F = 202.81 m/s / 202.81 rad/s (the file's 200 / 198.97 through hkUFloat8); RollingBody
   0x75 / 0x68 = 104.38 m/s / 44.00 rad/s; the surf bodies 0x5A = 17.36 m/s (the file says 100 / 200: the game sets
   it). The character controller's own body is capped too: its init (0x03448D34) asks for 100, stored as 0x75 =
-  104.375 m/s (docs/PlayerSoul.md). Below that, his walking, running, gliding and falling speeds come from his actions.
+  104.375 m/s (docs/BotW/Systems/PlayerSoul.md). Below that, his walking, running, gliding and falling speeds come from his actions.
 
 ## Round 28: 30 fps with every Link physics view on
 
@@ -1193,7 +1193,7 @@ back toward where he got on. Cause (found in Ghidra, confirmed in game with scri
 
 ## Locked State (stuck on a mount)
 
-Full write-up: docs/LockedState.md. Read from the code; the lock, both forms and the fix recorded in game once.
+Full write-up: docs/BotW/Glitches/LockedState.md. Read from the code; the lock, both forms and the fix recorded in game once.
 - PlayerRideHorse (AI) enter FUN_02D225F4 takes Link's body out of the world (FUN_0344A078); leave FUN_02D29AFC unties
   the ride link (FUN_0330556C) and puts the body back (FUN_0344A064), except while an event is active (EventMgr
   +0x175B0) and Link is alive. PlayerIce / PlayerElectric / PlayerLargeDamage untie him only when he is dead, so a
@@ -1217,7 +1217,7 @@ Full write-up: docs/LockedState.md. Read from the code; the lock, both forms and
 
 What glitch hunters call Link's "soul" is taken to be his main physics body; no written definition was found.
 scripts/botw/soul.py, Player page "Soul" rows and the "Soul (physics body vs model)" switch. How it works, its limits and
-its pulls: docs/PlayerSoul.md.
+its pulls: docs/BotW/Systems/PlayerSoul.md.
 - Drawn as its true shape (scripts/botw/charprism.py): the 18-point character_prism of the form in use, with the body's own
   rotation, a speed arrow (0.1 s, red from 90 m/s) and its speed against the 104.375 m/s limit. The same prism replaces
   the box in "Link character controller". The new drawing is not yet checked in game.
@@ -1231,7 +1231,7 @@ its pulls: docs/PlayerSoul.md.
 
 ## Horse Moon Jump (two horses at once)
 
-docs/MoonJumpGlitch.md; scripts/botw/moonjump.py (reader), scripts/probes/moon_jump_probe.py (log). Confirmed by one
+docs/BotW/Glitches/MoonJumpGlitch.md; scripts/botw/moonjump.py (reader), scripts/probes/moon_jump_probe.py (log). Confirmed by one
 recorded run; the stuck reason is +0x8EC bit 0 (standing), not the riding bit.
 - Mounted Archery finish: Demo_PlayerHorseGetOff only when Horse_Is_LastRidden_Owned is off, then always Demo_RideHorse.
   HorseMgr (*0x1046D780) postCalc FUN_03310B90 sets the flag: +0x10 registered == +0x1C last ridden. HorseRiddenAI sets

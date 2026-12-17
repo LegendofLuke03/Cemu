@@ -1,5 +1,5 @@
 """Read-only probe for the Horse Moon Jump (the Mounted Archery Camp glitch). The explanation, the offsets and what each
-line should show: docs/MoonJumpGlitch.md and botw/moonjump.py.
+line should show: docs/BotW/Glitches/MoonJumpGlitch.md and botw/moonjump.py.
 
 What to do: run it, then do the glitch as usual: start the mini game on your registered horse, ride off the cliff, jump
 off, land on a wild horse, and let the time run out while it bucks. Then walk, jump and shield surf; warp away; save;

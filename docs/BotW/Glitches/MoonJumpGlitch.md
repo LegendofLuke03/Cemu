@@ -463,7 +463,7 @@ A softlock can only be left by closing or reloading the game.
 
 **Run 8 (2026-12-10) repeats it:** the talk loads at 20529 and plays at 20542, `TWO HORSES` at 20545, `BIND STUCK` from 20843
 to 47545. He then spent 15 minutes with his physics body apart from his position, 746 m at most. What that run shows about
-the physics body is in docs/PlayerSoul.md.
+the physics body is in docs/BotW/Systems/PlayerSoul.md.
 
 **What it needs (code and run 7):** the quest step "find Impa" not done (`Find_Impa_Finish` off) and the first talk with the
 guard not finished (`Npc_Kakariko005_First` off). Four talks before it in the same run did not use it up. A registered horse

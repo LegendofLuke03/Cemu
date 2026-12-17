@@ -17,7 +17,7 @@ armed on the frame he gets on is kept for the whole ride. After he gets off, the
 The same stored plane survives a warp if the game pauses for the map while the step is still switched off from the
 ride. That happens at the end of the dismount animation, or during the mount animation. Link is then launched on
 arrival, at about 104 m/s, the speed limit of his physics body
-(104.375 m/s, docs/PlayerSoul.md).
+(104.375 m/s, docs/BotW/Systems/PlayerSoul.md).
 
 ## Reproduction
 

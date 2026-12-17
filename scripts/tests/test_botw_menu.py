@@ -3829,7 +3829,7 @@ class LiveActors(Host):
             native.put(text + 0x80 * level + 0x40, ">64s", state.encode())
 
     def test_apparatus(self):
-        """docs/ApparatusGlitch.md and docs/RagdollLock.md: what is read, the three stages, and the probe's log."""
+        """docs/BotW/Glitches/ApparatusGlitch.md and docs/BotW/Glitches/RagdollLock.md: what is read, the three stages, and the probe's log."""
         from botw import apparatus, body, eventpanel, linkphysics
         self.start()
         for at, length in ((0x32000000, 0x20000), (0x10463000, 0x1000), (0x1047B000, 0x1000), (0x1046C000, 0x2000)):
@@ -3961,7 +3961,7 @@ class LiveActors(Host):
 
     def test_locked_state(self):
         """Frozen as an event starts: PlayerRideHorse's leave keeps the ride link and leaves his body out of the world
-        (docs/LockedState.md). Riding, armed, locked, the mount gone, riding again; the rows and the drawing."""
+        (docs/BotW/Glitches/LockedState.md). Riding, armed, locked, the mount gone, riding again; the rows and the drawing."""
         from array import array
         from botw import eventpanel, lockedstate, worldview
         self.start()
@@ -4440,7 +4440,7 @@ class LiveActors(Host):
         self.assertEqual(native.status, "running", "".join(native.log))
 
     def test_speed_cap(self):
-        """docs/SpeedCap.md: the limits read live, what counts as capped, the ragdoll's 3 m rule, and the probe's log."""
+        """docs/BotW/Systems/SpeedCap.md: the limits read live, what counts as capped, the ragdoll's 3 m rule, and the probe's log."""
         from botw import body, speedcap
         self.start()
         native.regions[0x32000000] = bytearray(0x10000)
@@ -4546,7 +4546,7 @@ class LiveActors(Host):
         self.assertTrue(any(row.startswith("ragdoll") and "RollingBody" in row and "96.0" in row for row in table), table)
 
     def put_moon_jump(self):
-        """Two horses with their rider marks, HorseMgr, the map strings and the warp manager (docs/MoonJumpGlitch.md)."""
+        """Two horses with their rider marks, HorseMgr, the map strings and the warp manager (docs/BotW/Glitches/MoonJumpGlitch.md)."""
         native.regions[0x32000000] = bytearray(0x2000)
         native.regions[0x10300000] = bytearray(0x1000)
         native.regions[0x03300000] = bytearray(0x100)

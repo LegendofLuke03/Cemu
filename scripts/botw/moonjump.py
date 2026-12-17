@@ -1,4 +1,4 @@
-"""Horse Moon Jump (USA v208): Link on two horses at once, and what stays behind. docs/MoonJumpGlitch.md.
+"""Horse Moon Jump (USA v208): Link on two horses at once, and what stays behind. docs/BotW/Glitches/MoonJumpGlitch.md.
 
 The Mounted Archery Camp ends with a "get off" step only when the flag Horse_Is_LastRidden_Owned is off, and then always
 puts Link on his registered horse (Demo_RideHorse). While he tames a wild horse the flag still names the registered one,
@@ -205,7 +205,7 @@ def two_horses(now):
 
 
 def stages(now):
-    """The stages of docs/MoonJumpGlitch.md that hold now."""
+    """The stages of docs/BotW/Glitches/MoonJumpGlitch.md that hold now."""
     found = []
     mount, bound = now["mount"], now["bound_to"]
     if now["riding"] and mount is not None and mount["taming"]:

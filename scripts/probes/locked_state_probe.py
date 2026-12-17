@@ -1,5 +1,5 @@
 """Read-only probe for the Locked State glitch: Link stuck on his horse or the Master Cycle after being frozen on the
-frame an event starts. The cause and every offset: docs/LockedState.md and botw/lockedstate.py.
+frame an event starts. The cause and every offset: docs/BotW/Glitches/LockedState.md and botw/lockedstate.py.
 
 What to do: run it, mount up, drop an ice Chuchu Jelly by a sign, and shoot it on the frame you read the sign. Then
 try to walk off, jump, shield surf, send the mount away, and mount something again. For the invisible Link: while the

@@ -8,7 +8,7 @@ his velocity to normal x (radius - distance) per second when his capsule (radius
 +0xC) is past the plane, and FUN_0344DF94 clears the armed byte, but only at the end of a step that runs. While Link
 rides his controller does not step, so a plane armed as he got on stays armed for the whole ride and is used on the
 first step after he gets off: the push (m/s) is how far past the plane he is (m). Seen in game: 57.3 m past, he left
-at 58.9 m/s along the normal and friction stopped him after ~34 m (docs/botw-port.md, Round 32).
+at 58.9 m/s along the normal and friction stopped him after ~34 m (docs/BotW/MenuTool/botw-port.md, Round 32).
 
 Ledge protection, every frame (the same inputs FUN_0335A008 uses): Link is on a ledge when the ground check object
 [controller +0x74] has +0x1B8 bit 0x2 (edge contact) or 0x800 (the cliff rays, FUN_0334BA7C) set; its edge point is

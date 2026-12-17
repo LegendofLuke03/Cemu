@@ -1,4 +1,4 @@
-"""Curse Link: Link carries the Rotation Bug (Boomerang Curse, docs/RotationBug.md) and passes it on by touch.
+"""Curse Link: Link carries the Rotation Bug (Boomerang Curse, docs/BotW/Glitches/RotationBug.md) and passes it on by touch.
 
 Run 6 found where the curse is kept: Havok's solver memory for a pair of touching bodies (the contact atom of the
 pair's contact manager) holds the not-a-number FFC00000 in the pair's friction data and in the impulse and solver

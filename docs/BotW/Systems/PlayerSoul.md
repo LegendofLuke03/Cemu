@@ -107,7 +107,7 @@ Getting off (`FUN_02D474F0`) removes both, **but only if the bind is marked "bou
 
 ### In the two-horse glitch
 
-The mark says "not bound" (docs/MoonJumpGlitch.md, part 5), so getting off removes neither the bind nor the joint. The
+The mark says "not bound" (docs/BotW/Glitches/MoonJumpGlitch.md, part 5), so getting off removes neither the bind nor the joint. The
 actor stays at the saddle, while his actions go on driving the soul. **Code and recorded**
 
 | What happens | Recorded |
@@ -115,7 +115,7 @@ actor stays at the saddle, while his actions go on driving the soul. **Code and 
 | Distance has no limit | 746 m at frame 25440 |
 | Nothing pulls him back while standing or falling | Distance grows or shrinks only by the soul's own speed |
 | The model changes sides | After landing or a side step: at the soul. After walking, lock-on or surfing: at the actor |
-| Hits and water act at the actor | Parts 5 to 7 of docs/MoonJumpGlitch.md |
+| Hits and water act at the actor | Parts 5 to 7 of docs/BotW/Glitches/MoonJumpGlitch.md |
 
 ### What moves the soul towards something
 

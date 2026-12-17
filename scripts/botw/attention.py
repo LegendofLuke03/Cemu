@@ -2,7 +2,7 @@
 
 It is a point, not a body. Every actor has one at +0x28C. Link's own routine for it (FUN_02D4EFE4, in his vtable) only copies
 his camera point (player +0x1268, worked out by FUN_02D4E254): so the two are always the same, and in a ragdoll it trails
-RollingBody with the eased offset +0x1B34 (docs/RagdollLock.md). Normally it is 1.5 m above his position, not to the side.
+RollingBody with the eased offset +0x1B34 (docs/BotW/Glitches/RagdollLock.md). Normally it is 1.5 m above his position, not to the side.
 
 The attention manager (*0x1046CE48, 0x810 bytes) weighs targets by the distance between that point and theirs (FUN_03170428):
   +0x434 + 0x2C * kind  a list {count, room, array of target pointers}; a target's first word is its actor.

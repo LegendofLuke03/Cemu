@@ -1,4 +1,4 @@
-"""Locked State (USA v208): Link stuck on a mount, because the "get off" step was skipped. docs/LockedState.md.
+"""Locked State (USA v208): Link stuck on a mount, because the "get off" step was skipped. docs/BotW/Glitches/LockedState.md.
 
 Mounting (the AI PlayerRideHorse, enter FUN_02D225F4) takes Link's physics body out of the world (FUN_0344A078 ->
 FUN_03485F68) and the ride link (player +0x1F74) ties him to the mount. Getting off undoes both in the same AI's leave,

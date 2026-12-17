@@ -1,4 +1,4 @@
-"""Read-only probe: Link's state, his speed and spin, and whether a limit is holding him. Explanation: docs/SpeedCap.md
+"""Read-only probe: Link's state, his speed and spin, and whether a limit is holding him. Explanation: docs/BotW/Systems/SpeedCap.md
 and botw/speedcap.py.
 
 What to do: run it and play. Useful: a long fall, a knock-down on a steep slope, a bomb or Guardian hit while he is a

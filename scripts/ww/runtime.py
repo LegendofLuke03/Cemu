@@ -3,7 +3,7 @@ the class trees in the Processes view.
 
 Class layouts are the GameCube decomp ones (ww/data/layouts.json, from the Dolphin toolkit). Wind
 Waker HD keeps some of them and moves others, so every field carries how its HD placement is known:
-  "✓"   the HD offset was read from HD code (constructors, accessors; see below and docs/wwhd-port.md)
+  "✓"   the HD offset was read from HD code (constructors, accessors; see below and docs/WindWakerHD/wwhd-port.md)
   "GC"  GameCube layout inside a block that sits where HD code puts it and keeps its GameCube size
   "GC?" GameCube layout inside a class whose HD size differs; offsets may be off past the change
   "HD"  an HD-only field (no GameCube counterpart)

@@ -1,6 +1,6 @@
 """Attention Display, button prompts and target radius (USA v208): the attention clients of the actors near Link, the checks the game runs before
 it offers a prompt (talk, open, pick up, cook ...) or a lock-on. They are read from the game's own check objects every
-frame, tested the way the game tests them, and drawn in the world view (docs/RagdollLock.md, "Which prompts follow the
+frame, tested the way the game tests them, and drawn in the world view (docs/BotW/Glitches/RagdollLock.md, "Which prompts follow the
 attention point").
 
 Where they are (Ghidra):

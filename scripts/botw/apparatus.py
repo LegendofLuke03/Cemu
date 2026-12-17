@@ -1,5 +1,5 @@
 """Apparatus Storage and Ragdoll Lock (USA v208): an event that never ends, and a ragdoll nobody switches off.
-docs/ApparatusGlitch.md and docs/RagdollLock.md. This module only reads memory. What it reads, and from where:
+docs/BotW/Glitches/ApparatusGlitch.md and docs/BotW/Glitches/RagdollLock.md. This module only reads memory. What it reads, and from where:
 
   event       EventMgr *0x1046D3AC: +0x175B0 the running event (0 none), +0x1752C value 2 all events stand still (set by the
               pause menu and by the memory screen as it closes), +0x174B7 the respawn refuses events, +0x175D0 0x20000 a loading map refuses them. A flow's +0x27C

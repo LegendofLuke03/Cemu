@@ -6,7 +6,7 @@ Link's physics controller (player +0x1328): +0xB4 impulse (N s), +0xC0 the point
 ragdoll bones (controller +0x14, 0x2B0 apart) with applyImpulseAt (FUN_0348C8FC -> FUN_034A00E0, Havok's
 applyPointImpulse on each body's cached hkpMotion), then zeroes it. A surf that ends without a ragdoll (unequipping)
 leaves it queued; after a warp the point is kilometres away and the next ragdoll gets 1e5 - 1e6 rad/s spins
-(docs/RagdollGlitch.md).
+(docs/BotW/Glitches/RagdollGlitch.md).
 
 Predicted here for every body, from its cached hkpMotion (ksys RigidBody +0xA8 accessor +0x48, normally +0x190):
   dv = P * invMass                       (+0xCC: inverse mass, w of +0xC0)

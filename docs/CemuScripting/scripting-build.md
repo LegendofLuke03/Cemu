@@ -6,7 +6,7 @@ the emulated CPU thread. The memory window accesses Wii U virtual addresses
 through the same checked memory interface.
 
 The USA Wind Waker HD port targets title `0005000010143500`, version 0,
-RPX hash `B1C033DD`. See [the port notes](wwhd-port.md) for the scripts and the
+RPX hash `B1C033DD`. See [the port notes](../WindWakerHD/wwhd-port.md) for the scripts and the
 feature-by-feature compatibility status. The GameCube address tables are not
 valid for this game.
 
@@ -40,7 +40,7 @@ The existing application used as a MoltenVK source is not replaced.
 
 Not yet built or run on Windows: the steps below follow the CMake setup, untested.
 
-Prerequisites: everything in [BUILD.md's Windows section](../BUILD.md#windows) (Visual Studio 2022 or 2026 with C++ CMake
+Prerequisites: everything in [BUILD.md's Windows section](../../BUILD.md#windows) (Visual Studio 2022 or 2026 with C++ CMake
 tools and a Windows SDK, git), plus a 64-bit **Python 3.10 or newer from python.org**. Tick "Add python.exe to PATH"
 in its installer, or pass `-DPython3_EXECUTABLE=C:/path/to/python.exe` to CMake. The Microsoft Store Python and the
 "embeddable" zip do not work: they lack the headers and the `python3XY.lib` import library CMake needs.
@@ -129,7 +129,7 @@ bin/Cemu_release.app/Contents/MacOS/Cemu_release \
 Python uses normal host file and module access. The `cemu` API exposes checked
 big-endian memory operations, frame callbacks and coroutines, title metadata,
 and GamePad input observation/overrides. The API and execution limits are
-documented in [the runtime notes](../src/scripting/README.md).
+documented in [the runtime notes](../../src/scripting/README.md).
 
 For watches, JSON import, pointer chains, typed editing, and bounded memory
 search, see [Memory Engine](memory-engine.md).

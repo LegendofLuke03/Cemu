@@ -3,17 +3,24 @@
 Breath of the Wild, Wii U, USA v208 (U-King.rpx). Addresses are guest addresses in that executable or in guest memory.
 Guest memory is big-endian. A frame is one 30 fps game frame (1 m a frame = 30 m/s = 108 km/h).
 
-This document consolidates every glitch and physics system described in the explanation files of this folder into one
-document, organised by glitch or system rather than by source file. For each one it gives the cause, the affected object
-or system, the key functions, addresses, offsets and values, and how it connects to the others. The last section collects
-the mechanisms several glitches share. Nothing here is condensed away on purpose: where a source marks a statement as
-likely, recorded, untested or unknown, that is kept.
+This document consolidates every glitch and physics system described in the explanation files of the
+[Glitches](Glitches/) and [Systems](Systems/) folders into one document, organised by glitch or system rather than by
+source file. For each one it gives the cause, the affected object or system, the key functions, addresses, offsets and
+values, and how it connects to the others. The last section collects the mechanisms several glitches share. Nothing here
+is condensed away on purpose: where a source marks a statement as likely, recorded, untested or unknown, that is kept.
 
-Sources: ApparatusGlitch.md, HorseSlide.md, IsPlayedDemoFlags.md, LockedState.md, MoonJumpGlitch.md, PlayerSoul.md,
-RagdollGlitch.md, RagdollLock.md, RotationBug.md, SkewGlitch.md, SpeedCap.md, boomerang-nan-explanation.md,
-boomerang-nan-research.md (byte-identical to RotationBug.md, so the same Rotation Bug document), and botw-port.md
-(Round 33, Link's whole-body flip, which has no standalone file). OPTIMIZATIONS.md, memory-engine.md, scripting-build.md
-and wwhd-port.md describe tools and ports, not glitches, and are not covered.
+Sources: [ApparatusGlitch.md](Glitches/ApparatusGlitch.md), [HorseSlide.md](Glitches/HorseSlide.md),
+[IsPlayedDemoFlags.md](Systems/IsPlayedDemoFlags.md), [LockedState.md](Glitches/LockedState.md),
+[MoonJumpGlitch.md](Glitches/MoonJumpGlitch.md), [PlayerSoul.md](Systems/PlayerSoul.md),
+[RagdollGlitch.md](Glitches/RagdollGlitch.md), [RagdollLock.md](Glitches/RagdollLock.md),
+[RotationBug.md](Glitches/RotationBug.md), [SkewGlitch.md](Glitches/SkewGlitch.md), [SpeedCap.md](Systems/SpeedCap.md),
+[boomerang-nan-explanation.md](Glitches/boomerang-nan-explanation.md),
+[boomerang-nan-research.md](Glitches/boomerang-nan-research.md) (byte-identical to RotationBug.md, so the same Rotation
+Bug document), and [botw-port.md](MenuTool/botw-port.md) (Round 33, Link's whole-body flip, which has no standalone
+file). [OPTIMIZATIONS.md](MenuTool/OPTIMIZATIONS.md), [memory-engine.md](../CemuScripting/memory-engine.md),
+[scripting-build.md](../CemuScripting/scripting-build.md) and [wwhd-port.md](../WindWakerHD/wwhd-port.md) describe tools
+and ports, not glitches, and are not covered; the game systems behind the menu are in
+[MenuToolDecomp.md](MenuToolDecomp.md).
 
 ## Contents
 

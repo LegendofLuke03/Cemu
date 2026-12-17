@@ -1,4 +1,4 @@
-"""BotW USA v208 memory layouts, read from the matching U-King.rpx in Ghidra (see docs/botw-port.md).
+"""BotW USA v208 memory layouts, read from the matching U-King.rpx in Ghidra (see docs/BotW/MenuTool/botw-port.md).
 
 The inventory walk is static analysis only, so Pouch checks every record it reads: one that does not look like
 the layout says has Item.problem set, is shown as it is, and must not be written (Pouch.write refuses it).

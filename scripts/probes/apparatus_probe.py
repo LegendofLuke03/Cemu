@@ -1,5 +1,5 @@
 """Read-only probe for Apparatus Storage and Ragdoll Lock. The explanation and what each line should show:
-docs/ApparatusGlitch.md, docs/RagdollLock.md and botw/apparatus.py.
+docs/BotW/Glitches/ApparatusGlitch.md, docs/BotW/Glitches/RagdollLock.md and botw/apparatus.py.
 
 What to do: run it inside the shrine, then do the glitch. Three runs are useful, each with a save loaded at the end:
   1. Apparatus Storage, take a hit, use the paraglider, then load a save with fewer hearts and one saved on a horse.

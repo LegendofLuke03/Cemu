@@ -1,4 +1,4 @@
-"""Read-only probe for the Rotation Bug (Boomerang Curse; docs/RotationBug.md). Writes
+"""Read-only probe for the Rotation Bug (Boomerang Curse; docs/BotW/Glitches/RotationBug.md). Writes
 <scripting data folder>/botw/rotation_bug.txt.
 
 Every frame it reads the Havok state of every rigid body in the physics world (world 0: its fixed island and every
@@ -9,7 +9,7 @@ bodies only and missed the elevator, the boomerang, chests and the water. It wri
 changes kind:
 
   RESET   speed and spin are both exactly (1, 0, 0): the physics engine's own check (FUN_040CCB88) found the body's
-          speed or spin over 1e6 or not a number and replaced both (docs/RagdollLock.md). The line also has the
+          speed or spin over 1e6 or not a number and replaced both (docs/BotW/Glitches/RagdollLock.md). The line also has the
           values the frame before, which show what blew up.
   NAN     a value of the body is not a number (position, orientation, speed, spin, inertia)
   FAST    speed over 100 m/s or spin over 50 rad/s

@@ -3,7 +3,7 @@ kind, with its live value. Names come from decode/flags.json by hash.
 
 Tables: TriggerParam = **(GameDataMgr + 0x710); kind k at param + 4 + 0xC * k {count, capacity, flag pointers}, sorted
 by CRC32 hash (k: 0 bool, 1 s32, 2 f32, 3 string, 4 string64, 5 string256, 6 vec2, 7 vec3, 8 vec4). Value offsets
-(docs/botw-port.md): bool 7, s32 / f32 14, string 8C, string64 EC, string256 32C, vec2 20, vec3 2C, vec4 38. The hash
+(docs/BotW/MenuTool/botw-port.md): bool 7, s32 / f32 14, string 8C, string64 EC, string256 32C, vec2 20, vec3 2C, vec4 38. The hash
 offset of each kind is found from the first flags (the offset whose words are known hashes in ascending order).
 
 Controls: L / R kind, Up / Down flag, ZL / ZR page, Plus search, A edit (bool: toggle; numbers: Left / Right, A types;

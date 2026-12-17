@@ -1,4 +1,4 @@
-"""How fast Link is in each state, and what is limiting him (USA v208). The write-up: docs/SpeedCap.md.
+"""How fast Link is in each state, and what is limiting him (USA v208). The write-up: docs/BotW/Systems/SpeedCap.md.
 
 Which of his physics bodies leads is the physics controller's job for the frame (ctrl = player +0x1328, FUN_0335C590, in
 this order): climbing (ctrl +0x68, +0x34 bit 1), shield surfing (ctrl +0x6C, +0x5C bit 0), sand seal (ctrl +0x70, u16

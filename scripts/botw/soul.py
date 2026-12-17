@@ -3,7 +3,7 @@
 Three things that normally stay together:
   body      his main physics body (body.Body.main_body: player +0x3A0 -> +0x50 -> ...; hkpRigidBody, translation +0x120,
             world pointer +0x8, 0 = out of the world). The closest match to what players call the soul. Drawn with its
-            true shape (charprism) and its own rotation. Havok stops it at 104.375 m/s (docs/PlayerSoul.md).
+            true shape (charprism) and its own rotation. Havok stops it at 104.375 m/s (docs/BotW/Systems/PlayerSoul.md).
   position  his actor matrix +0x1F8, copied from the body every frame (Actor::updateMtxFromPhysics, FUN_0379DD70).
   model     his skeleton in world space. player +0x330 = gsys::Model: +0x1C unit count, +0x24 unit infos, whose first
             word is the model unit. Unit +0x9C = skeleton {resource "FSKL", u16 flags, .., +0xC local poses (0x40 each),

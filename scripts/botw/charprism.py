@@ -2,7 +2,7 @@
 
 18 points: one at the bottom, a ring of 8, a second ring of 8 and one at the top, so an eight-sided post with a pointed
 foot and a nearly flat roof (ksys::phys::CharacterPrismShape; ring points at radius * (sin, cos) of 45 degree steps).
-Player_Link.bphysics gives him three, all 0.7 m wide: Standing, Crouching and Climbing (docs/PlayerSoul.md).
+Player_Link.bphysics gives him three, all 0.7 m wide: Standing, Crouching and Climbing (docs/BotW/Systems/PlayerSoul.md).
 
 Read live from the character controller: +0x1E0 the form in use, +0x18 -> {count, pointer to forms of 0x24 bytes}, each
 form +0x4 -> the shape: +0x8 radius, +0xC lower ring, +0x10 upper ring, +0x14 top. Numbers that make no sense fall back to the

@@ -101,7 +101,7 @@ state was left by a path that expected somebody else to clean up.
 
 ### The glider that speeds up without end
 
-In a ragdoll the capsule that carries Link (the soul, see [PlayerSoul.md](PlayerSoul.md)) is sent to the rolling body every
+In a ragdoll the capsule that carries Link (the soul, see [PlayerSoul.md](../Systems/PlayerSoul.md)) is sent to the rolling body every
 frame: speed = distance × 30, at most 104.4 m/s (`FUN_0335B3B0`). **Code**
 
 A normal ragdoll ends when the two are more than 3 m apart: that sets an "over" bit (`+0xB0`, bit 0x80), and
