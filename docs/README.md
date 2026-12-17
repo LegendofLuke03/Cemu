@@ -26,7 +26,7 @@
 | [BotW/Glitches/LockedState.md](BotW/Glitches/LockedState.md) | Locked State: stuck on a mount |
 | [BotW/Glitches/HorseSlide.md](BotW/Glitches/HorseSlide.md) | Horse Slide: the ledge guard's plane outlives a ride |
 | [BotW/Glitches/SkewGlitch.md](BotW/Glitches/SkewGlitch.md) | Shield-surf skew (snap) |
-| [BotW/Glitches/RagdollGlitch.md](BotW/Glitches/RagdollGlitch.md) | The broken ragdoll after shield surf, unequip, warp |
+| [BotW/Glitches/RagdollGlitch.md](BotW/Glitches/RagdollGlitch.md) | Ragdoll Glitch |
 | [BotW/Glitches/RotationBug.md](BotW/Glitches/RotationBug.md) | The Rotation Bug (Boomerang Curse) |
 | [BotW/Glitches/boomerang-nan-research.md](BotW/Glitches/boomerang-nan-research.md) | Byte-identical copy of RotationBug.md |
 | [BotW/Glitches/boomerang-nan-explanation.md](BotW/Glitches/boomerang-nan-explanation.md) | The boomerang NaN leaving box water, in plain English |

@@ -74,7 +74,7 @@ Style follows [GlitchDecomp.md](GlitchDecomp.md) and the public BotW decompilati
 
 The game's heaps sit at `0x6A000000`–`0x72000000` in Cemu. Every manager, actor and Havok object below lives there.
 
-### The five ways in
+### The ways in
 
 The menu is Python running inside Cemu. It calls the functions of `scripts/botw/` once per frame, from the frame
 callback at `GX2SwapScanBuffers`, on the emulated CPU thread.
@@ -83,14 +83,127 @@ callback at `GX2SwapScanBuffers`, on the emulated CPU thread.
 |---|---|---|
 | Read | `memory.read_u32 / f32 / bytes`, batched `read_many` / `read_u32_many` | everything below |
 | Write | `memory.write_u8 / s32 / u32 / f32 / bytes` | item records, positions, the pause screen's flags, flag fallback |
-| Guest call | `memory.call(address, ints, floats, expected_opcode)` | the game's own setters and requests (flags, spawning, inventory sort, despawn, terrain queries, prompt state checks, the event-start check) |
-| Patch hook | `memory.add_patch_hook(address, ...)` | free camera (`doUpdateMatrix`), Select Part Move (Link's attention routine) |
+| Guest call | `memory.call(address, ints, floats, expected_opcode)` | the game's own setters and requests (flags, spawning, inventory sort, despawn, terrain queries, prompt state checks, the event-start check, scene change, teleport) |
+| Patch hook | `memory.add_patch_hook(address, register, ...)` | free camera (`doUpdateMatrix`), Select Part Move (Link's attention routine), Link's body lock (after his matrix copy) |
+| C++ helpers | `cemu.fast` (`src/scripting/ScriptFast*.cpp`) | the live actor list, Havok shapes and map meshes in one call each; the prompt line-of-sight index |
 | Game files | `cemu.files.read / listdir` | the game data build (`botw/gamedata.py` → `decode.py`) |
+| Draw | `overlay` (2D commands, images, world meshes) | the menu, panels, icons and the world view |
+| Input | `controller.get_state / get_physical_state / set_state` | the menu's pad; holding the game's input neutral |
+
+The BotW menu uses no `add_code_hook` (copy-on-execute breakpoints); those are for probes. Every optional API is
+feature-checked with `hasattr` (or `fast.available()`), and the menu keeps a slower Python path for each.
 
 A guest call is queued, and runs after the scripts at `GX2SwapScanBuffers`. It saves and restores every register.
 Each call names the function's first instruction word. A call whose word does not match is refused before it runs, so
 a call written for another executable fails safely. Example: the bool flag setter is `(0x0321095C, 0x7C0802A6)`, where
 `0x7C0802A6` is `mflr r0`. Arguments go in a private scratch block (`memory.scratch`, 1 MiB per script).
+
+### The frame loop (`scripts/botw_menu.py`)
+
+`update()` runs once per frame (`@event.on_frameadvance`), only when `game.supported()` passed at load. In order:
+
+1. **`GAME_DATA.frame_begin()`**: the game data builder's thread pauses at its next file while the frame runs.
+2. **`STATE.update()`** (`state.py`): Link loaded (`*(*0x10463F38 + 0x30)` ≠ 0, else "loading"), his position, and
+   every 30 frames the stage: the folder string at `*(*0x10463F64 + 0x11C)`, the map name among that object's
+   FixedSafeStrings, else the save flags `PlayerSavePosMapType` / `PlayerSavePosMapName`; in MainField / AocField the
+   section under Link. A new (folder, map, unit) calls `stage_changed`: the world view resets, the flag tables are
+   read again, and Move Link, Select Part Move, the Actor viewer's drive and the free camera stop.
+3. **`MENU.update()`**: reads the pad, draws the open page (pages read what they show while open) and the underlay:
+   the world view, then the panels (input display, ground panel, event panel, Player State, flag feed) while the
+   menu is shut.
+4. **Combinations and tools** (menu shut, not loading): button combinations (`combos.py`), Move Link, the focus
+   camera, Select Part Move, the Actor viewer's drive, the free camera. Every 30 frames while loading or on the World
+   view page the free camera's hook is prepared (making a hook stutters, so it is made where that is not seen).
+5. **Locks:** the Player and Inventory pages write locked values back every frame.
+6. **Glitch trackers** (not loading): the surf impulse, Locked State, the soul's parts, the Player State panel.
+7. **The live pause screen, the Actor viewer, the event panel** (when shown), **the flag watcher** (not loading).
+8. **Queued requests:** the item editor's session, the data build's status, warp, scene change and event calls.
+9. **`GAME_DATA.frame_end()`** (in `finally`).
+
+**Time budget.** Cemu gives a script's frame about 250 ms; past it the API raises `TimeoutError`. The menu catches
+it, skips the rest of that frame and goes on next frame (logged at the 1st, 10th and 100th). Any other exception
+leaves the open page, clears the overlay (so the game's input is never held behind a broken page) and shows a toast.
+Heavy work is spread over frames instead: the flag tables load one kind a step, the body search runs 24 steps a
+frame, map collision builds in slices, pictures load a few files a frame.
+
+**Input capture.** While a page is open, during Move Link, the free camera, Select Part Move or the Actor viewer's
+drive, and while L + R are held with the menu shut (the start of every combination), the menu sets the game's pad to
+neutral. The shared menu base (`scripts/ww/menu.py`) does it: `controller.set_state` holds the GamePad and
+`block_pro` the Pro / Classic controllers, while the menu reads the real pad with `get_physical_state`. The game gets
+its input back once every button is released, and when the script stops (Cemu releases a script's overrides).
+
+**Stop.** `@event.on_stop` stops the builder thread, finishes a warp, releases Select Part Move and the free camera
+(Cemu removes a script's hooks when it stops; these use absolute writes, so the game's own code sets those fields
+again the next frame), and clears the menu.
+
+### Where each kind of data comes from
+
+| Data | Source | When |
+|---|---|---|
+| Item names, actor info, flag names, maps, placements, event flows, icons, fonts, map tiles | the game's own files through `cemu.files` (`gamedata.py` → `decode.py`) | once per game version, in the background |
+| Map collision for the ground panel | the same files (`decode.collision`) | only while the ground panel or ground triangle is on |
+| Link, his bodies, the pouch, flags, events, the camera, the pause state | guest memory (sections 1–10) | per page or panel, see below |
+| Live actors and their colliders | BaseProcMgr's lists (§1) and each actor's Havok bodies (§9) | list every 20 frames, positions every other frame |
+| Live map collision | the Havok world's islands (§9) | built in slices when the world view shows it |
+| Settings, watches, muted flags | `<scripting data>/botw/settings.json`, `flag_watch.json` | at start, and when changed |
+
+**The game data build** (`gamedata.py`). The first time the menu runs (300 frames in, not loading) and whenever the
+game's title, version or RPX hash differs from the folder's stamp, `Builder.start()` reads the game's files through
+`cemu.files` (base, update and DLC as the game sees them) on a background thread and writes `decode.py`'s output to
+`<app data>/Cemu/scripting/botw/gamedata` (`CEMU_BOTW_DATA` overrides it). It sets Python's switch interval to 1 ms
+and waits whenever a frame runs, so the game keeps its frame time. The stamp (`complete`) is written when it ends;
+a stopped build continues next time. While it runs, the menu reloads pictures and flows as they appear (checked every
+1.5 s; `pictures.json` is saved every 200 images), and reloads everything in place when it finishes: actors, flag
+names (only if `flags.json` changed), maps, event flows and every page's caches. Nothing from the game ships with the
+scripts. Output: `flags.json`, `actors.json`, `events.json`, `maps.json`, `objects/*.json`, `static.json`,
+`quests.json`, `demos.json`, `eventflows/`, the pictures (item icons, compendium photos, map tiles; index
+`pictures.json`), `fonts/`, and (optionally) `collision/`.
+
+**Live reads.** Reads go straight to guest memory; there is no snapshot. What each part reads, and how often:
+
+| Part | Reads | How often |
+|---|---|---|
+| Game state | PlayerInfo, Link, his position; the stage strings | every frame; stage every 30 frames |
+| Live actors (`actors.py`) | BaseProcMgr job lists, each actor's matrix, name and map hash; one `read_many` for all matrices; C++ `botw_actors` does the whole walk in one call | list every 20 frames; positions every other frame |
+| Actor colliders | each body's transform and user word (two `read_many` calls), shapes through C++ `havok_shape` | every other frame, up to 48 actors (24 while collision builds) |
+| Loaded map objects | actors' map hashes against the decoded placements | every 60 frames (10 while hiding unloaded ones) |
+| Flags page | GameDataMgr's TriggerParam tables (§4), a kind per step | when opened and after a stage change |
+| Flag watcher | the same tables, grouped into spans of nearby memory; one `read_bytes` a span, compared whole | a budget of bytes a frame: a full pass over ~60,000 flags takes a frame or a few |
+| Event panel | EventMgr's running event and flow stack (§6); the event-start check is a guest call | every frame; the check every 15 frames |
+| Prompts (Attention Display) | each nearby actor's attention clients (§10); Link's state through guest calls | every frame; state every 6 frames, line checks every 4 |
+| Ground panel | Link's ground point and the decoded collision under it | every 2 frames |
+| Player page, Player State | Link's fields (§2), his bodies (§9) | every frame while shown |
+
+**Layouts found at run time.** Some offsets are not hard-coded but found once from the running game and then reused:
+Link's matrix (the actor's 3x4 whose translation equals PlayerInfo's cached position), each actor class's paths to
+its `hkpRigidBody` objects (pointers up to three deep whose target has `collidable.motion == body + 0xF0`), the map
+object hash (the offset two actors agree on), the camera's field of view, and each flag kind's hash offset.
+
+**Writes and calls are checked.** A pouch record that does not look like the layout says is shown but never written
+(`Pouch.write` refuses it). Every guest call and patch hook names its first instruction word, so it is refused on
+another executable. Calls are queued and run after the scripts; the menu waits for `call.done` the next frame.
+
+### Every game function and hook the menu uses
+
+| Address | First word | What | Module |
+|---|---|---|---|
+| `0x0321095C` / `0x03210A70` / `0x032118F0` | `7C0802A6` / `9421FDE8` / `9421FDE8` | set a bool / s32 / f32 flag (§4) | `game.py` |
+| `0x03216690` | `9421FFE0` | set one element of a bool array flag | `game.py` |
+| `0x037B5E8C` | `9421FFD0` | `ActorCreator::requestCreateActor` (§1) | `calls.py` |
+| `0x0378A374` | `7C0802A6` | `deleteLater` (despawn, §1) | `worldview.py` |
+| `0x03798AE8` | `7C0802A6` | `Actor::setTransform` | `actorview.py` |
+| `0x02EB3D38`, `0x02EB2884`, `0x02EB3460`, `0x02EB3764` | | sort the pouch, tabs, list heads, save to flags (§3) | `calls.py` |
+| `0x02D377BC` | `7C0802A6` | teleport Link (a matrix to player `+0x1208`, `+0x8D4` \| 0x80) | `calls.py` |
+| `0x02C345AC` | `7C0802A6` | start a fade (`Demo_ChangeScene`'s enter) | `calls.py` |
+| `0x02C2D878` | `9421FFD8` | set the event to play after loading (flow, entry) | `calls.py` |
+| `0x0338C5FC` | `3D801047` | request a scene change (§5) | `calls.py` |
+| `0x02DDF744` | `9421FE88` | start an event (§6) | `calls.py` |
+| `0x031CA080` | `9421FFE0` | EventMgr: end every running event | `calls.py` |
+| `0x038187B8` / `0x03818B44` | | terrain / water `collideSpheres` (§9) | `livecollision.py` |
+| `0x038161F4` / `0x0381855C` | `7C0802A6` | ground / water material at a point | `livecollision.py` |
+| patch hook, `doUpdateMatrix` of the game camera (found through its vtable `+0x30`, e.g. `0x030BF280`) | | free camera: eye, centre, up written just before the view is built (§8) | `calls.py` |
+| patch hook `0x02D4EFFC` (`blr` of `FUN_02D4EFE4`) | `4E800020` | Select Part Move: Link's attention point (§10) | `selectmove.py` |
+| patch hook `0x02D67D28`, r31 | `80010014` | Link's body lock: in his `updateMtxFromPhysics` override `0x02D67CF4`, right after its `bl 0x0379DD70`, his matrix (and the controller's) is rewritten and `+0x268` zeroed before anything draws | `body.py` |
 
 ### Singletons
 
@@ -1030,8 +1143,10 @@ flag +0 vtable: +0x14 hash, +0x8C value; value at flag + 0x7 (bool) / + 0x14 (s3
 // Scene strings
 //   *0x10463F64 +0x11C   FixedSafeString: the folder the scene change request stored (MainField, CDungeon ...);
 //                        text pointer +0x11C, vtable +0x120, capacity +0x124 (0x02DA7DB4 writes it)
-//   0x1054F638 (.bss)    SafeString: current map name (returned by 0x0338C620), e.g. "E-7", "Dungeon000"
-//   0x1054F664 (.bss)    SafeString: current map type (returned by 0x0338C614), e.g. "MainField"
+//   0x1054F638 (.bss)    SafeString: current map type (returned by 0x0338C620), e.g. "MainField", "CDungeon"
+//   0x1054F664 (.bss)    SafeString: current map name (returned by 0x0338C614), e.g. "E-7", "Dungeon000"
+//                        (which is which: 0x02D633B8 passes 0x0338C620's string to the PlayerSavePosMapType
+//                        setter, and 0x02EA24E0 compares it with "MainField")
 //   0x1051365C / 0x10513668 (.bss)   stage start position / rotation
 //   0x1046E0F8 (.data)   the scene change callback (installed by RootTask::calc 0x02C4AC1C)
 
@@ -1060,9 +1175,9 @@ void FUN_02DA7DB4(StageInfo* self, const sead::SafeString* folder) {
     buffer[length] = '\0';
 }
 
-// 0x0338C620 / 0x0338C614  the current map name / map type
-sead::SafeString* getMapName() { return (sead::SafeString*)0x1054F638; }
-sead::SafeString* getMapType() { return (sead::SafeString*)0x1054F664; }
+// 0x0338C620 / 0x0338C614  the current map type / map name
+sead::SafeString* getMapType() { return (sead::SafeString*)0x1054F638; }
+sead::SafeString* getMapName() { return (sead::SafeString*)0x1054F664; }
 
 // 0x0338C5FC  request a scene change (map, start position, StartType, 0): jumps through the callback
 void requestSceneChange(...) {
@@ -1192,14 +1307,14 @@ not_updated:
 
 // 0x02D633B8  write PlayerSavePos from last frame's point, then remember this frame's
 void Player::saveSavePoint() {
-    if (!*(u8*)0x10463E6D && getMapName()->length() < 31 && getMapType()->length() < 31
+    if (!*(u8*)0x10463E6D && getMapType()->length() < 31 && getMapName()->length() < 31
         && /* *0x10467C80 says saving is possible (FUN_02E40300, FUN_02E402C0) */
         && !*(u8*)0x10463E6C && !*(u8*)0x10463EC4 && !*(u8*)0x10463ECA
         && !FUN_02E1A550(0) /* flag PlayerUpdateOnlyBottomComebackPos */) {
         setVec3ByHandle(this->m_1D20, *0x10467704 /* PlayerSavePos */);              // 0x02E1A4E0
         setF32(binaryAngleToDegrees(this->m_1D30));             // 0x02E1A500: PlayerSavePosAngleYDegree
-        setString(*getMapName());                               // 0x02E1A540: PlayerSavePosMapName
-        setString(*getMapType());                               // 0x02E1A520: PlayerSavePosMapType
+        setString(*getMapType());                               // 0x02E1A540: PlayerSavePosMapType (handle 0x10467710)
+        setString(*getMapName());                               // 0x02E1A520: PlayerSavePosMapName (handle 0x1046770C)
     }
     this->m_1D20 = this->last_valid_ground;                     // one frame late: hence the 0.2 m after a save
     this->m_1D30 = this->m_1D2C;
@@ -1212,7 +1327,7 @@ MainFieldDungeon, the Final Trial and AocField (`0x02C4FE94`, [MoonJumpGlitch.md
 ### Pointer chain
 
 ```
-*0x10463F64 +0x11C folder ; 0x1054F638 / 0x1054F664 map name / type
+*0x10463F64 +0x11C folder ; 0x1054F638 / 0x1054F664 map type / name
 *0x10463DC0 = PlayerResetPosMgr: +0x418 override, +0x41C pos, +0x428 yaw, +0x434 state
 Link +0x1D14 last valid ground (+0x1D2C yaw), +0x1D20 the copy PlayerSavePos is written from
 ```
@@ -1999,7 +2114,13 @@ Link +0x28C attention point = +0x1268 camera point (0x02D4EFE4; hook at its blr 
 | Live pause screen, hide backdrop | `livepause.py` | §7 |
 | World view: objects, triggers, collision, colliders | `worldview.py`, `actors.py`, `livecollision.py`, `physlayers.py`, `groundinfo.py` | §1, §8, §9 |
 | Free camera, focus camera, Actor viewer | `worldview.py`, `actorview.py` | §8, §1 |
-| Glitch views (soul, speed caps, Locked State, Moon Jump, Horse Slide, Rotation Bug) | `soul.py`, `speedcap.py`, … | [GlitchDecomp.md](GlitchDecomp.md) |
+| Glitch views | `soul.py`, `speedcap.py`, `apparatus.py`, `moonjump.py`, `lockedstate.py`, `horseslide.py`, `surfimpulse.py`, `curse.py` | [GlitchDecomp.md](GlitchDecomp.md) |
+| Link's bodies and shape in the world view | `linkphysics.py`, `charprism.py`, `player.py` | §2, §9 |
+| Flag groups and quest filters (Flags page, Quick Set) | `quickset.py` | §4 |
+| Item editor, spawner, on-screen keyboard, forms | `editor.py`, `form.py` | §3, §1 |
+| Hard-coded trigger volumes (no actor behind them) | `hardcoded_triggers.py` | §9 (zeldamods wiki list) |
+| Menu frame, input display, button combinations, settings | `theme.py` (on `scripts/ww/menu.py`), `inputs.py`, `combos.py`, `settings.py` | §0 |
+| Game data build and pictures | `gamedata.py`, `decode.py`, `formats.py` (Yaz0, SARC, BYML), `textures.py` (GX2 deswizzle, FTEX, FFNT), `hkpack.py` / `hkshape.py` (Havok packfiles), `assets.py` (loading pictures and fonts) | §0 |
 
 ---
 

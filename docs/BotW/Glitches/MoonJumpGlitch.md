@@ -106,7 +106,7 @@ Everything after that is a leftover of the wild horse that nothing cleans up:
 | TgtChemical and SensorForArea come loose | They follow no bone, so they go with his main body and not with the model | Confirmed |
 | He can jump in mid-air | The stuck saddle turns his ground check off. Walking marks him as "standing", and nothing takes that back, so he never falls | Confirmed |
 | His respawn and save point freeze | The game only moves them while he counts as properly grounded or on an awake horse | Confirmed |
-| The save goes to the Final Trial for good | After a Travel Medallion warp the game rewrites the *old* save place every frame until he is grounded once | Confirmed |
+| MJWW (MoonJump Wrong Warp): every save goes back to the place saved before the warp | After a Travel Medallion warp the game rewrites the *old* save place every frame until he is grounded once | Confirmed |
 | He cannot mount the registered horse again until it reloads | Getting off may not touch her either, so she still believes Link rides her and offers no prompt | Confirmed |
 | Mounting something fixes it | It binds and ties him again, so the next get-off cleans up everything | Confirmed |
 
@@ -314,7 +314,10 @@ A normal warp sets the point once by force (player `+0x1170`, then `+0x1174`), w
 the point is at the arrival place, and then never moves again. That is why it sticks to *where you warped to*. Some rooms
 do the same: the first room of the Final Trial held the point at (0.00, -0.43, 64.50) while he was in it.
 
-## 9. The Final Trial that will not go away
+## 9. MJWW (MoonJump Wrong Warp)
+
+MJWW is the name used for this: after a Travel Medallion warp in the moon-jump state, every save goes back, for good, to
+wherever you last saved before the warp. In run 1 that was the Final Trial, in run 2 a shrine.
 
 **Code for the mechanism.** A medallion can be anywhere, so the game does not trust the arrival place right away. It
 keeps the old save until Link has really landed:
@@ -322,13 +325,13 @@ keeps the old save until Link has really landed:
 1. **When you choose the medallion** (`FUN_02139DB8`, the "/WarpIcon" branch), the game copies the place you last saved
    at into a manager that stays in memory (`*0x104698F8`): position `+0x380`, map type `+0x38C`, map name `+0x3D8`,
    angle `+0x424`. Loading a save in the Final Trial makes that `MainFieldDungeon` / `FinalTrial`.
-2. **When you arrive** (`FUN_02DD4918`, event `Demo005_1` at `WarpMarker`), it sets a "pending" byte, `+0x37E`, and
-   moves the medallion's saved place (`WarpDLC_DestPos`) to where Link is.
+2. **When you arrive** (`FUN_02DD4918`, on the first frame event `Demo005_1` at `WarpMarker` plays), it sets the
+   medallion's saved place (`WarpDLC_DestPos`) to where Link is, and a "pending" byte, `+0x37E`, to 1.
 3. **Every frame while the save point is blocked and pending is set**, `FUN_02D635FC` writes that old place, *map
-   included*, into the save. It also sets his respawn point to the medallion.
-4. **The first frame Link is properly grounded**, pending is cleared and normal saving goes on.
+   included*, into the save. It also reads his respawn point back from the medallion's saved place.
+4. **The first frame the save point is not blocked**, pending is cleared (before anything else) and normal saving goes on.
 
-Normally step 4 comes a moment after landing. In the glitch it never comes, so every save says Final Trial.
+Normally step 4 comes a moment after landing. In the glitch it never comes, so every save says the old place (the Final Trial in run 1).
 
 This answers the odd parts of what you saw:
 

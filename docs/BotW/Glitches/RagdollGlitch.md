@@ -1,4 +1,4 @@
-# The broken ragdoll after shield surf, unequip, warp
+# Ragdoll Glitch
 
 Breath of the Wild, Wii U, USA v208 (U-King.rpx). Addresses are guest addresses in that executable or in guest memory.
 

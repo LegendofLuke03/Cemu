@@ -606,7 +606,7 @@ board shown. After, with every Link group, body names, surf board and body arrow
   63k -> 40k, Inventory 83k -> 46k a frame in the test harness). The Map page is still the heaviest in game
   (~10 ms while open). "world view + panels" in perf.json separates the open page from the world view.
 
-## Round 29: the broken ragdoll after shield surf, unequip, warp
+## Round 29: Ragdoll Glitch
 
 scripts/probes/ragdoll_probe.py (read-only) records the 15 Ragdoll_ bones and the ragdoll objects every frame and writes
 ragdoll_<n>.txt when the ragdoll starts or ends. The physics controller's +0x14 object is one 0x2B0-byte wrapper per
