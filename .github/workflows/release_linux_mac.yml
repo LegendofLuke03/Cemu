@@ -1,6 +1,6 @@
 name: Release Linux and Mac builds
 
-# After each "Build check" of main, puts its Linux builds, AppImages and Apple Silicon Mac app up as the
+# After each passing "Build check" of main, puts its Linux builds, AppImages and Apple Silicon Mac app up as the
 # "scripting-latest-linux-mac" release, replacing the previous one. The Windows build has its own release
 # (windows_scripting.yml). The Mac app carries its own Python (build.yml, dist/macos/bundle_python.py); the Linux
 # builds link the Python of the machine that built them, which the release notes name (read from the binaries here).
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   publish:
-    if: github.event.workflow_run.event == 'push'
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
     runs-on: macos-15      # hdiutil and otool for the Mac app; objdump also reads the Linux binaries
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

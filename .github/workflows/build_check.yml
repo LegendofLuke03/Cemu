@@ -2,14 +2,14 @@ name: Build check
 on: 
   pull_request:
     paths-ignore:
-      - "*.md"
+      - "**.md"
     types:
       - opened
       - synchronize
       - reopened
   push:
     paths-ignore:
-      - "*.md"
+      - "**.md"
     branches:
       - main
 
